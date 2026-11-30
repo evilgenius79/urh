@@ -688,7 +688,10 @@ class DeviceSettingsWidget(QWidget):
     def on_combo_box_device_identifier_current_index_changed(self):
         if self.device is not None:
             self.device.device_serial = self.ui.comboBoxDeviceIdentifier.currentText()
-            self.device.device_number = self.ui.comboBoxDeviceIdentifier.currentIndex()
+            # Index is -1 if there is no identifier: Use first device in this case
+            self.device.device_number = max(
+                0, self.ui.comboBoxDeviceIdentifier.currentIndex()
+            )
 
     @pyqtSlot(str)
     def on_combo_box_device_identifier_edit_text_changed(self, new_text: str):

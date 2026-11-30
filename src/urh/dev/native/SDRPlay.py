@@ -123,6 +123,20 @@ class SDRPlay(Device):
                     ", ".join(map(cls.device_dict_to_string, device_list))
                 )
             )
+            if not 0 <= device_number < len(device_list):
+                # No SDRPlay connected or the selected device is not present (anymore).
+                # Report this instead of letting the process die with an IndexError
+                # (https://github.com/jopohl/urh/issues/1148)
+                if len(device_list) == 0:
+                    ctrl_connection.send("Could not find a connected SDRPlay")
+                else:
+                    ctrl_connection.send(
+                        "Could not find SDRPlay device #{} (found {} device(s)). "
+                        "Please refresh the device identifier".format(
+                            device_number, len(device_list)
+                        )
+                    )
+                return False
             ret = sdrplay.set_device_index(device_number)
             ctrl_connection.send(
                 "SET DEVICE NUMBER to {}:{}".format(device_number, ret)

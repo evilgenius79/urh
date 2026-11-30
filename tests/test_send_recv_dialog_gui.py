@@ -586,3 +586,25 @@ class TestSendRecvDialog(QtTestCase):
         QApplication.processEvents()
         QTest.qWait(100)
         self.assertTrue(True)
+
+    def test_clear_device_identifier(self):
+        dialog = self.__get_recv_dialog()
+        bh = BackendContainer("test", {Backends.native}, True, True)
+        dialog.backend_handler.device_backends["test"] = bh
+        dialog.device_settings_widget.ui.cbDevice.addItem("test")
+        dialog.device_settings_widget.ui.cbDevice.setCurrentText("test")
+        self.assertEqual(dialog.device.name, "test")
+
+        identifier = dialog.device_settings_widget.ui.comboBoxDeviceIdentifier
+        identifier.addItems(["first", "second"])
+        identifier.setCurrentIndex(1)
+        self.assertEqual(dialog.device.device_serial, "second")
+        self.assertEqual(dialog.device.device_number, 1)
+
+        # Without identifier the first device shall be used and not device -1,
+        # see https://github.com/jopohl/urh/issues/1148
+        identifier.clear()
+        self.assertEqual(dialog.device.device_serial, "")
+        self.assertEqual(dialog.device.device_number, 0)
+
+        dialog.close()
