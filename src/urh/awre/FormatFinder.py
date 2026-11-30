@@ -50,24 +50,26 @@ class FormatFinder(object):
         (
             self.preamble_starts,
             self.preamble_lengths,
-            sync_len,
+            sync_lengths,
         ) = preprocessor.preprocess()
-        self.sync_ends = self.preamble_starts + self.preamble_lengths + sync_len
-
-        n = shortest_field_length
-        if n is None:
-            # 0 = no sync found
-            n = (
-                8
-                if sync_len >= 8
-                else 4
-                if sync_len >= 4
-                else 1
-                if sync_len >= 1
-                else 0
-            )
+        self.sync_ends = self.preamble_starts + self.preamble_lengths + sync_lengths
 
         for i, value in enumerate(self.sync_ends):
+            n = shortest_field_length
+            if n is None:
+                # The sync length may differ between messages
+                sync_len = sync_lengths[i]
+                # 0 = no sync found
+                n = (
+                    8
+                    if sync_len >= 8
+                    else 4
+                    if sync_len >= 4
+                    else 1
+                    if sync_len >= 1
+                    else 0
+                )
+
             # In doubt it is better to under estimate the sync end
             if n > 0:
                 self.sync_ends[i] = (

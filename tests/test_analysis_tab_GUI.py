@@ -1,4 +1,8 @@
 import copy
+import os
+import shutil
+import tempfile
+from unittest import mock
 
 from PyQt6.QtCore import QPoint, Qt, QModelIndex
 from PyQt6.QtCore import QTimer
@@ -12,6 +16,7 @@ from urh.controller.MainController import MainController
 from urh.signalprocessing.FieldType import FieldType
 from urh.ui.views.LabelValueTableView import LabelValueTableView
 from urh.util import util
+from urh.util.Errors import Errors
 
 
 class TestAnalysisTabGUI(QtTestCase):
@@ -55,6 +60,35 @@ class TestAnalysisTabGUI(QtTestCase):
         self.cfc.assign_participants_action.setChecked(True)
         self.cfc.ui.btnAnalyze.click()
         self.assertTrue(True)
+
+    def test_analyze_button_twice(self):
+        # The first analysis yields sync labels of different lengths,
+        # the second analysis must cope with them (jopohl/urh#1096)
+        hex_messages = ["aa9a{:02x}cafe".format(10 * i) for i in range(10)]
+        hex_messages += ["aaa9a{:02x}cafe0".format(22 * i) for i in range(5)]
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
+        filename = os.path.join(directory, "analyze_twice.txt")
+        with open(filename, "w") as f:
+            f.write("\n".join(hex_messages))
+
+        self.form.close_all_files()
+        self.form.add_files([filename])
+        self.assertEqual(self.cfc.protocol_model.row_count, len(hex_messages))
+        self.cfc.assign_labels_action.setChecked(True)
+
+        with mock.patch.object(Errors, "exception") as exception_mock:
+            self.cfc.ui.btnAnalyze.click()
+            sync_lengths = sorted(
+                mt.get_first_label_with_type(FieldType.Function.SYNC).length
+                for mt in self.cfc.proto_analyzer.message_types
+            )
+            self.assertEqual(sync_lengths, [4, 8])
+
+            self.cfc.ui.btnAnalyze.click()
+
+        exception_mock.assert_not_called()
+        self.assertEqual(len(self.cfc.proto_analyzer.message_types), 2)
 
     def test_table_selection(self):
         self.form.ui.tabWidget.setCurrentIndex(1)

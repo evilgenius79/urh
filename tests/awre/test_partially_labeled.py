@@ -10,6 +10,7 @@ from urh.signalprocessing.FieldType import FieldType
 
 from tests.awre.AWRETestCase import AWRETestCase
 from urh.awre.MessageTypeBuilder import MessageTypeBuilder
+from urh.signalprocessing.Message import Message
 from urh.signalprocessing.Participant import Participant
 from urh.signalprocessing.ProtocolAnalyzer import ProtocolAnalyzer
 
@@ -196,6 +197,105 @@ class TestPartiallyLabeled(AWRETestCase):
                 FieldType.Function.SRC_ADDRESS
             )
         )
+
+    def test_sync_words_with_different_lengths(self):
+        """
+        Preamble and sync are labeled for both message types, but the sync words have different lengths.
+        The other fields should be found by FormatFinder for both message types (jopohl/urh#1096)
+
+        :return:
+        """
+        alice = Participant("Alice", "A", address_hex="1234")
+        bob = Participant("Bob", "B", address_hex="cafe")
+
+        mb = MessageTypeBuilder("data")
+        mb.add_label(FieldType.Function.PREAMBLE, 8)
+        mb.add_label(FieldType.Function.SYNC, 16)
+        mb.add_label(FieldType.Function.LENGTH, 8)
+        mb.add_label(FieldType.Function.SRC_ADDRESS, 16)
+        mb.add_label(FieldType.Function.DST_ADDRESS, 16)
+        mb_ack = MessageTypeBuilder("ack")
+        mb_ack.add_label(FieldType.Function.PREAMBLE, 8)
+        mb_ack.add_label(FieldType.Function.SYNC, 8)
+        mb_ack.add_label(FieldType.Function.LENGTH, 8)
+        mb_ack.add_label(FieldType.Function.DST_ADDRESS, 16)
+
+        pg = ProtocolGenerator(
+            [mb.message_type, mb_ack.message_type],
+            syncs_by_mt={mb.message_type: "0x9a7d", mb_ack.message_type: "0x67"},
+            participants=[alice, bob],
+        )
+
+        random.seed(0)
+        for i in range(20):
+            if i % 2 == 0:
+                source, destination = alice, bob
+                data_length = 8
+            else:
+                source, destination = bob, alice
+                data_length = 16
+            pg.generate_message(
+                data=pg.decimal_to_bits(
+                    random.randint(0, 2 ** (data_length - 1)), data_length
+                ),
+                source=source,
+                destination=destination,
+            )
+            pg.generate_message(
+                data="",
+                message_type=mb_ack.message_type,
+                destination=source,
+                source=destination,
+            )
+
+        protocol = pg.protocol
+        expected_message_types = sorted(
+            copy.deepcopy(protocol.message_types), key=lambda x: x.name
+        )
+
+        for message_type in protocol.message_types:
+            for lbl in message_type[:]:
+                if not (lbl.is_preamble or lbl.is_sync):
+                    message_type.remove(lbl)
+            self.assertEqual(len(message_type), 2)
+
+        ff = FormatFinder(protocol.messages)
+        ff.run()
+
+        self.assertEqual(len(expected_message_types), len(ff.message_types))
+        for mt1, mt2 in zip(expected_message_types, ff.message_types):
+            self.assertTrue(
+                self.__message_types_have_same_labels(mt1, mt2), msg=str(mt2)
+            )
+
+    def test_analyze_twice(self):
+        """
+        The first analysis yields two message types with sync labels of different lengths,
+        because the preamble length varies. Analyzing again must work with these labels (jopohl/urh#1096)
+
+        :return:
+        """
+        protocol = ProtocolAnalyzer(None)
+        hex_messages = ["aa9a{:02x}cafe".format(10 * i) for i in range(10)]
+        hex_messages += ["aaa9a{:02x}cafe0".format(22 * i) for i in range(5)]
+        for hex_message in hex_messages:
+            message = Message.from_plain_hex_str(hex_message)
+            message.message_type = protocol.default_message_type
+            protocol.messages.append(message)
+
+        protocol.auto_assign_labels()
+        sync_labels = [
+            mt.get_first_label_with_type(FieldType.Function.SYNC)
+            for mt in protocol.message_types
+        ]
+        self.assertEqual(sorted(lbl.length for lbl in sync_labels), [4, 8])
+
+        labels = [list(mt) for mt in protocol.message_types]
+        message_types = [msg.message_type for msg in protocol.messages]
+
+        protocol.auto_assign_labels()
+        self.assertEqual(labels, [list(mt) for mt in protocol.message_types])
+        self.assertEqual(message_types, [msg.message_type for msg in protocol.messages])
 
     @staticmethod
     def __message_types_have_same_labels(mt1: MessageType, mt2: MessageType):

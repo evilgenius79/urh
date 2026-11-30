@@ -26,21 +26,74 @@ class Preprocessor(object):
             existing_message_types if existing_message_types is not None else dict()
         )
 
-    def preprocess(self) -> (np.ndarray, int):
+    def preprocess(self) -> (np.ndarray, np.ndarray, np.ndarray):
+        """
+        :return: preamble starts, preamble lengths and sync lengths (one value per message each)
+        """
         raw_preamble_positions = self.get_raw_preamble_positions()
         existing_sync_words = self.__get_existing_sync_words()
         if len(existing_sync_words) == 0:
             sync_words = self.find_possible_syncs(raw_preamble_positions)
         else:
             # NOTE: This does not cover the case if protocol has multiple sync words and not all of them were labeled
-            sync_words = existing_sync_words
+            sync_words = list(existing_sync_words.values())
 
         preamble_starts = raw_preamble_positions[:, 0]
         preamble_lengths = self.get_preamble_lengths_from_sync_words(
             sync_words, preamble_starts=preamble_starts
         )
-        sync_len = len(sync_words[0]) if len(sync_words) > 0 else 0
-        return preamble_starts, preamble_lengths, sync_len
+        sync_lengths = self.get_sync_lengths(
+            sync_words, preamble_starts, preamble_lengths, existing_sync_words
+        )
+        return preamble_starts, preamble_lengths, sync_lengths
+
+    def get_sync_lengths(
+        self,
+        sync_words: list,
+        preamble_starts: np.ndarray,
+        preamble_lengths: np.ndarray,
+        existing_sync_words: dict = None,
+    ) -> np.ndarray:
+        """
+        Get the sync word length for all messages.
+        The sync words may have different lengths, e.g. if they stem from labels of different message types.
+        In this case take the length of the sync word that follows the preamble of the respective message.
+
+        :param sync_words:
+        :param preamble_starts:
+        :param preamble_lengths:
+        :param existing_sync_words: sync words the messages are already labeled with (by message index)
+        :return:
+        """
+        lengths = [len(sync_word) for sync_word in sync_words]
+        # Default is the most frequent sync word length, in doubt the shorter one
+        default = max(set(lengths), key=lambda x: (lengths.count(x), -x), default=0)
+
+        result = np.full(len(self.bitvectors), default, dtype=np.uint32)
+        if len(set(lengths)) < 2:
+            return result
+
+        if existing_sync_words is None:
+            existing_sync_words = dict()
+
+        byte_sync_words = {
+            sync_word: bytes(map(int, sync_word)) for sync_word in sync_words
+        }
+        for i, bitvector in enumerate(self.bitvectors):
+            sync_start = int(preamble_starts[i]) + int(preamble_lengths[i])
+            bits = bitvector.tobytes()
+            matching = [
+                sync_word
+                for sync_word, byte_sync_word in byte_sync_words.items()
+                if bits.startswith(byte_sync_word, sync_start)
+            ]
+            if existing_sync_words.get(i) in matching:
+                # Prefer the sync word this message is labeled with
+                result[i] = len(existing_sync_words[i])
+            elif matching:
+                result[i] = max(map(len, matching))
+
+        return result
 
     def get_preamble_lengths_from_sync_words(
         self, sync_words: list, preamble_starts: np.ndarray
@@ -53,9 +106,6 @@ class Preprocessor(object):
         :param preamble_starts:
         :return:
         """
-        # If there should be varying sync word lengths we need to return an array of sync lengths per message
-        assert all(len(sync_word) == len(sync_words[0]) for sync_word in sync_words)
-
         byte_sync_words = [bytes(map(int, sync_word)) for sync_word in sync_words]
 
         result = np.zeros(len(self.bitvectors), dtype=np.uint32)
@@ -63,12 +113,14 @@ class Preprocessor(object):
         for i, bitvector in enumerate(self.bitvectors):
             preamble_lengths = []
             bits = bitvector.tobytes()
+            # A sync word may be found before the preamble, so we must not calculate with unsigned integers here
+            preamble_start = int(preamble_starts[i])
 
             for sync_word in byte_sync_words:
                 sync_start = bits.find(sync_word)
                 if sync_start != -1:
-                    if sync_start - preamble_starts[i] >= 2:
-                        preamble_lengths.append(sync_start - preamble_starts[i])
+                    if sync_start - preamble_start >= 2:
+                        preamble_lengths.append(sync_start - preamble_start)
 
                     # Consider case where sync word starts with preamble pattern
                     sync_start = bits.find(
@@ -76,8 +128,8 @@ class Preprocessor(object):
                     )
 
                     if sync_start != -1:
-                        if sync_start - preamble_starts[i] >= 2:
-                            preamble_lengths.append(sync_start - preamble_starts[i])
+                        if sync_start - preamble_start >= 2:
+                            preamble_lengths.append(sync_start - preamble_start)
 
             preamble_lengths.sort()
 
@@ -301,8 +353,11 @@ class Preprocessor(object):
 
         return sync_lengths
 
-    def __get_existing_sync_words(self) -> list:
-        result = []
+    def __get_existing_sync_words(self) -> dict:
+        """
+        Get the sync words of the messages which are already labeled with a sync, by message index
+        """
+        result = dict()
         for i, bitvector in enumerate(self.bitvectors):
             if i in self.existing_message_types:
                 sync_label = self.existing_message_types[i].get_first_label_with_type(
@@ -312,9 +367,10 @@ class Preprocessor(object):
                 sync_label = None
 
             if sync_label is not None:
-                result.append(
-                    "".join(map(str, bitvector[sync_label.start : sync_label.end]))
-                )
+                sync_word = bitvector[sync_label.start : sync_label.end]
+                # Ignore the label if the message is too short to contain the whole sync word
+                if 0 < len(sync_word) == sync_label.end - sync_label.start:
+                    result[i] = "".join(map(str, sync_word))
         return result
 
     def __debug(self, *args):

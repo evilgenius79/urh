@@ -260,7 +260,7 @@ class TestAWREPreprocessing(AWRETestCase):
                 i: msg.message_type for i, msg in enumerate(pg.protocol.messages)
             },
         )
-        preamble_starts, preamble_lengths, sync_len = preprocessor.preprocess()
+        preamble_starts, preamble_lengths, sync_lengths = preprocessor.preprocess()
 
         # self.save_protocol("given_preamble", pg)
 
@@ -270,7 +270,87 @@ class TestAWREPreprocessing(AWRETestCase):
                 preamble_length == len(preamble) for preamble_length in preamble_lengths
             )
         )
-        self.assertEqual(sync_len, len(sync))
+        self.assertTrue(all(sync_length == len(sync) for sync_length in sync_lengths))
+
+    def test_with_given_syncs_of_different_lengths(self):
+        """
+        The message types are labeled with sync words of different lengths,
+        so the sync length differs between the messages (jopohl/urh#1096)
+
+        :return:
+        """
+        preamble1, sync1 = "10101010", "0x9a7d"
+        preamble2, sync2 = "101010101010", "0x67"
+        pg = self.build_protocol_generator(
+            preamble_syncs=[(preamble1, sync1), (preamble2, sync2)],
+            num_messages=(10, 6),
+            data=(lambda i: 10 * i, lambda i: 22 * i),
+        )
+        messages = pg.protocol.messages
+
+        # The last two messages of each message type are not labeled,
+        # their sync length is given by the sync word behind their preamble
+        unlabeled = (8, 9, 14, 15)
+        preprocessor = Preprocessor(
+            [np.array(msg.plain_bits, dtype=np.uint8) for msg in messages],
+            existing_message_types={
+                i: msg.message_type
+                for i, msg in enumerate(messages)
+                if i not in unlabeled
+            },
+        )
+        preamble_starts, preamble_lengths, sync_lengths = preprocessor.preprocess()
+
+        self.assertEqual(preamble_starts.tolist(), [0] * 16)
+        self.assertEqual(
+            preamble_lengths.tolist(), [len(preamble1)] * 10 + [len(preamble2)] * 6
+        )
+        self.assertEqual(sync_lengths.tolist(), [16] * 10 + [8] * 6)
+
+    def test_with_given_sync_in_too_short_message(self):
+        """
+        A message which is too short to contain the sync word it is labeled with,
+        must not be considered for the sync words (jopohl/urh#1096)
+
+        :return:
+        """
+        preamble = "1010101010101010"
+        sync = "0x9a7d"
+        pg = self.build_protocol_generator(
+            preamble_syncs=[(preamble, sync)],
+            num_messages=(10,),
+            data=(lambda i: 10 * i,),
+        )
+        messages = pg.protocol.messages
+        # sync label of this message contains only the bits "10"
+        messages.append(Message.from_plain_bits_str(preamble + "10"))
+        messages[-1].message_type = messages[0].message_type
+
+        preprocessor = Preprocessor(
+            [np.array(msg.plain_bits, dtype=np.uint8) for msg in messages],
+            existing_message_types={
+                i: msg.message_type for i, msg in enumerate(messages)
+            },
+        )
+        preamble_starts, preamble_lengths, sync_lengths = preprocessor.preprocess()
+
+        self.assertEqual(preamble_starts.tolist(), [0] * 11)
+        self.assertEqual(preamble_lengths.tolist(), [len(preamble)] * 10 + [0])
+        self.assertEqual(sync_lengths.tolist(), [16] * 11)
+
+    def test_sync_word_in_front_of_preamble(self):
+        """
+        A sync word, e.g. a short one of another message type, may also occur in front of the preamble.
+        Such an occurrence must not be taken for the end of the preamble (jopohl/urh#1096)
+
+        :return:
+        """
+        bits = "1100" + "10101010" + "0110"
+        preprocessor = Preprocessor([np.array(list(map(int, bits)), dtype=np.uint8)])
+        preamble_lengths = preprocessor.get_preamble_lengths_from_sync_words(
+            ["1100"], preamble_starts=np.array([4], dtype=np.uint32)
+        )
+        self.assertEqual(preamble_lengths.tolist(), [0])
 
     @staticmethod
     def build_protocol_generator(
