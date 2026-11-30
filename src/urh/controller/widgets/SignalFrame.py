@@ -426,7 +426,7 @@ class SignalFrame(QFrame):
         self.ui.spinBoxNoiseTreshold.setValue(self.signal.noise_threshold_relative)
         self.ui.cbModulationType.setCurrentText(self.signal.modulation_type)
         self.ui.btnAdvancedModulationSettings.setVisible(
-            self.ui.cbModulationType.currentText() in ("ASK", "PSK")
+            self.ui.cbModulationType.currentText() in ("ASK", "FSK", "PSK")
         )
         self.ui.spinBoxCenterSpacing.setValue(self.signal.center_spacing)
         self.ui.spinBoxBitsPerSymbol.setValue(self.signal.bits_per_symbol)
@@ -1634,7 +1634,7 @@ class SignalFrame(QFrame):
                 self.on_slider_y_scale_value_changed()
 
         self.ui.btnAdvancedModulationSettings.setVisible(
-            self.ui.cbModulationType.currentText() in ("ASK", "PSK")
+            self.ui.cbModulationType.currentText() in ("ASK", "FSK", "PSK")
         )
 
     @pyqtSlot()
@@ -1905,10 +1905,13 @@ class SignalFrame(QFrame):
 
     @pyqtSlot()
     def on_btn_advanced_modulation_settings_clicked(self):
-        if self.ui.cbModulationType.currentText() == "ASK":
-            dialog = self.get_advanced_modulation_settings_dialog()
-        elif self.ui.cbModulationType.currentText() == "PSK":
+        if self.ui.cbModulationType.currentText() == "PSK":
             dialog = self.get_costas_dialog()
+        elif self.ui.cbModulationType.currentText() in ("ASK", "FSK"):
+            # The pause threshold also applies to FSK: Samples below noise are a
+            # pause, which is shown as zeros if it is shorter than the threshold,
+            # see https://github.com/jopohl/urh/issues/1204
+            dialog = self.get_advanced_modulation_settings_dialog()
         else:
             raise ValueError("No additional settings available")
         dialog.exec()

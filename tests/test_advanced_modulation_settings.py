@@ -1,6 +1,16 @@
+import os
+import tempfile
+from unittest import mock
+
+import numpy as np
+
 from tests.QtTestCase import QtTestCase
+from urh.controller.dialogs.AdvancedModulationOptionsDialog import (
+    AdvancedModulationOptionsDialog,
+)
 from urh.controller.MainController import MainController
 from urh.controller.widgets.SignalFrame import SignalFrame
+from urh.signalprocessing.Modulator import Modulator
 
 
 class TestAdvancedModulationSettings(QtTestCase):
@@ -51,3 +61,58 @@ class TestAdvancedModulationSettings(QtTestCase):
                 pauses[i] - 3 * signal_frame.signal.samples_per_symbol,
                 msg=str(i),
             )
+
+    def test_pause_threshold_for_fsk(self):
+        # Short gaps in a FSK transmission are shown as zeros, unless the pause
+        # threshold is lowered, see https://github.com/jopohl/urh/issues/1204
+        samples_per_symbol = 100
+        modulator = Modulator("test")
+        modulator.samples_per_symbol = samples_per_symbol
+        modulator.sample_rate = 1e6
+        modulator.modulation_type = "FSK"
+        modulator.parameters[0] = -20e3
+        modulator.parameters[1] = 20e3
+
+        bursts = ["10101100", "11001010", "10011011"]
+        gaps = [6, 6, 20]  # symbols
+        data = np.concatenate(
+            [
+                np.concatenate(
+                    (
+                        modulator.modulate(list(map(int, bits)), 0).data,
+                        np.zeros((gap * samples_per_symbol, 2), dtype=np.float32),
+                    )
+                )
+                for bits, gap in zip(bursts, gaps)
+            ]
+        )
+        filename = os.path.join(tempfile.mkdtemp(), "fsk_with_gaps.complex")
+        data.tofile(filename)
+
+        self.add_signal_to_form(filename)
+        signal_frame = self.form.signal_tab_controller.signal_frames[0]
+        signal_frame.ui.cbModulationType.setCurrentText("FSK")
+        signal_frame.ui.spinBoxNoiseTreshold.setValue(0.05)
+        signal_frame.ui.spinBoxNoiseTreshold.editingFinished.emit()
+        signal_frame.ui.spinBoxCenterOffset.setValue(0)
+        signal_frame.ui.spinBoxCenterOffset.editingFinished.emit()
+        signal_frame.ui.spinBoxSamplesPerSymbol.setValue(samples_per_symbol)
+        signal_frame.ui.spinBoxSamplesPerSymbol.editingFinished.emit()
+
+        protocol = signal_frame.proto_analyzer
+        self.assertEqual(
+            protocol.plain_bits_str,
+            [bursts[0] + "0" * 6 + bursts[1] + "0" * 6 + bursts[2]],
+        )
+
+        # The settings must be reachable for FSK
+        self.assertFalse(signal_frame.ui.btnAdvancedModulationSettings.isHidden())
+        with mock.patch.object(AdvancedModulationOptionsDialog, "exec") as exec_mock:
+            signal_frame.ui.btnAdvancedModulationSettings.click()
+            exec_mock.assert_called_once()
+
+        dialog = signal_frame.get_advanced_modulation_settings_dialog()
+        dialog.ui.spinBoxPauseThreshold.setValue(4)
+        dialog.on_accept_clicked()
+        self.assertEqual(signal_frame.signal.pause_threshold, 4)
+        self.assertEqual(protocol.plain_bits_str, bursts)
