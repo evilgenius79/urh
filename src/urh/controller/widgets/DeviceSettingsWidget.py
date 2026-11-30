@@ -117,6 +117,16 @@ class DeviceSettingsWidget(QWidget):
 
         self.ui.lineEditSubdevice.setText(conf_dict.get("subdevice", ""))
 
+        # Values loaded from a project file may have been converted to numbers
+        if "ip" in conf_dict:
+            self.ui.lineEditIP.setText(str(conf_dict["ip"]))
+
+        if "port" in conf_dict:
+            try:
+                self.ui.spinBoxPort.setValue(int(conf_dict["port"]))
+            except (TypeError, ValueError):
+                pass
+
         if self.rx_tx_prefix + "antenna_index" in conf_dict:
             self.ui.comboBoxAntenna.setCurrentIndex(
                 conf_dict[self.rx_tx_prefix + "antenna_index"]
@@ -503,6 +513,14 @@ class DeviceSettingsWidget(QWidget):
                     settings[attrib] = value
             except (ValueError, AttributeError):
                 continue
+
+        # IP and port are only meaningful for network based devices like RTL-TCP.
+        # The device gets them from the UI when it is started, so we read the UI here.
+        dev_conf = self.selected_device_conf
+        if "ip" in dev_conf:
+            settings["ip"] = self.ui.lineEditIP.text()
+        if "port" in dev_conf:
+            settings["port"] = self.ui.spinBoxPort.value()
 
         self.device_parameters_changed.emit(settings)
 

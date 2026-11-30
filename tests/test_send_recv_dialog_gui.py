@@ -1,5 +1,6 @@
 import os
 import socket
+import tempfile
 import time
 from multiprocessing import Process, Value, Array
 
@@ -138,6 +139,41 @@ class TestSendRecvDialog(QtTestCase):
             mimedata, 1, -1, -1, generator_frame.table_model.createIndex(0, 0)
         )
         QApplication.processEvents()
+
+    def __enter_rtl_tcp_address_in_spectrum_dialog(self, ip: str, port: int):
+        spectrum_dialog = self.__get_spectrum_dialog()
+        # MainController establishes this connection when it opens the dialog
+        spectrum_dialog.device_parameters_changed.connect(
+            self.form.project_manager.set_device_parameters
+        )
+
+        ui = spectrum_dialog.device_settings_widget.ui
+        ui.cbDevice.setCurrentText("RTL-TCP")
+        self.assertEqual(spectrum_dialog.device.name, "RTL-TCP")
+        self.assertEqual(ui.lineEditIP.text(), "127.0.0.1")
+        self.assertEqual(ui.spinBoxPort.value(), 1234)
+
+        ui.lineEditIP.setText(ip)
+        ui.lineEditIP.editingFinished.emit()
+        ui.spinBoxPort.setValue(port)
+        ui.spinBoxPort.editingFinished.emit()
+        self.assertEqual(spectrum_dialog.device.ip, ip)
+        self.assertEqual(spectrum_dialog.device.port, port)
+
+        spectrum_dialog.close()
+
+    def __assert_rtl_tcp_address(self, dialog, ip: str, port: int):
+        ui = dialog.device_settings_widget.ui
+        self.assertEqual(ui.lineEditIP.text(), ip, msg=type(dialog))
+        self.assertEqual(ui.spinBoxPort.value(), port, msg=type(dialog))
+
+        # Network SDR gets selected in testing mode, so switch back to RTL-TCP
+        ui.cbDevice.setCurrentText("RTL-TCP")
+        self.assertEqual(dialog.device.name, "RTL-TCP", msg=type(dialog))
+        # Starting the device does this before anything else
+        dialog.emit_editing_finished_signals()
+        self.assertEqual(dialog.device.ip, ip, msg=type(dialog))
+        self.assertEqual(dialog.device.port, port, msg=type(dialog))
 
     def test_network_sdr_enabled(self):
         for dialog in self.__get_all_dialogs():
@@ -507,6 +543,39 @@ class TestSendRecvDialog(QtTestCase):
             self.assertEqual(dialog.device.num_sending_repeats, 10)
 
             dialog.close()
+
+    def test_rtl_tcp_ip_and_port_are_remembered(self):
+        # https://github.com/jopohl/urh/issues/1066
+        self.__enter_rtl_tcp_address_in_spectrum_dialog("192.168.13.37", 4321)
+
+        for get_dialog in (
+            self.__get_recv_dialog,
+            self.__get_spectrum_dialog,
+            self.__get_sniff_dialog,
+        ):
+            dialog = get_dialog()
+            self.__assert_rtl_tcp_address(dialog, "192.168.13.37", 4321)
+            dialog.close()
+
+    def test_rtl_tcp_ip_and_port_are_saved_in_project(self):
+        project_dir = os.path.join(tempfile.gettempdir(), "urh", "rtl_tcp_address_test")
+        os.makedirs(project_dir, exist_ok=True)
+        if os.path.isfile(os.path.join(project_dir, settings.PROJECT_FILE)):
+            os.remove(os.path.join(project_dir, settings.PROJECT_FILE))
+
+        project_manager = self.form.project_manager
+        project_manager.set_project_folder(project_dir, ask_for_new_project=False)
+        self.__enter_rtl_tcp_address_in_spectrum_dialog("192.168.13.37", 4321)
+        self.form.save_project()
+
+        # Forget the address, so it has to come from the project file
+        project_manager.device_conf.pop("ip", None)
+        project_manager.device_conf.pop("port", None)
+        project_manager.set_project_folder(project_dir, ask_for_new_project=False)
+
+        dialog = self.__get_recv_dialog()
+        self.__assert_rtl_tcp_address(dialog, "192.168.13.37", 4321)
+        dialog.close()
 
     def test_device_discovery_button(self):
         dialog = self.__get_recv_dialog()
