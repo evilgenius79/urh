@@ -146,6 +146,47 @@ class TestSimulatorStop(QtTestCase):
         )
         self.assertEqual(self.thread_errors, [])
 
+    def test_stop_while_waiting_for_devices(self):
+        simulator = self.__start_simulation_with_receive_timeout(1)
+        simulator.stop()
+        QTest.qWait(50)
+
+        # Start again with devices that do not get ready
+        simulator._stop_requested = False
+        simulator.sniffer_ready = simulator.sender_ready = False
+        simulator.is_simulating = True
+        simulator._start_simulation_thread()
+        QTest.qWait(100)
+        self.assertTrue(simulator.simulation_thread.is_alive())
+
+        start = time.time()
+        simulator.stop()
+        # The thread must end soon and must not start the simulation afterwards
+        self.assertTrue(
+            self.__wait_for(lambda: not simulator.simulation_thread.is_alive(), 2)
+        )
+        self.assertLess(time.time() - start, 2)
+        self.assertFalse(simulator.is_simulating)
+        self.assertNotIn("Simulation is running", self.__read_log(simulator)[-200:])
+        self.assertEqual(self.thread_errors, [])
+
+    def test_stop_is_kept_during_restart(self):
+        simulator = self.__start_simulation_with_receive_timeout(2)
+        self.assertTrue(
+            self.__wait_for(
+                lambda: "Restarting simulation" in self.__read_log(simulator)
+            )
+        )
+        # A stop from the GUI must survive a reset by the simulation thread
+        simulator._stop_requested = True
+        simulator.reset()
+        self.assertFalse(simulator.is_simulating)
+        simulator.stop()
+        self.assertTrue(
+            self.__wait_for(lambda: not simulator.simulation_thread.is_alive())
+        )
+        self.assertEqual(self.thread_errors, [])
+
     def test_rule_condition_with_comparison(self):
         # ast.Num and ast.Str do not exist anymore in Python 3.14
         stc = self.form.simulator_tab_controller

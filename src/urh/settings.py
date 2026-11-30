@@ -166,7 +166,8 @@ def read(key: str, default_value=None, type=str):
         try:
             return bool(int(val))
         except ValueError:
-            return str(val).lower() == "true"
+            # URH 2.10.0 saved the check state of plugins instead of a bool
+            return val in ("true", "checkstate.checked", "checkstate.partiallychecked")
     else:
         return type(val)
 

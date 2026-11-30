@@ -2,7 +2,7 @@ import sys
 import threading
 import traceback
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QThread
 from PyQt6.QtWidgets import QApplication, QMessageBox, QWidget
 
 from urh.util.Formatter import Formatter
@@ -26,7 +26,18 @@ class Errors:
 
     @staticmethod
     def uncaught_exception(exc_type, exc_value, exc_traceback):
+        app = QApplication.instance()
         if issubclass(exc_type, KeyboardInterrupt):
+            # e.g. Ctrl+C in the terminal: end the application
+            sys.__excepthook__(exc_type, exc_value, exc_traceback)
+            if app is not None:
+                app.quit()
+            return
+
+        is_main_thread = threading.current_thread() is threading.main_thread()
+        if is_main_thread and (app is None or QThread.currentThread().loopLevel() == 0):
+            # No event loop is running, e.g. an error while starting: There is
+            # nothing to go on with, so let Python print the error and exit
             sys.__excepthook__(exc_type, exc_value, exc_traceback)
             return
 
@@ -36,16 +47,19 @@ class Errors:
         logger.error("Uncaught exception:\n" + text)
 
         # Show an error only once, as it may be raised again and again, e.g. while
-        # painting, and never show a dialog from another thread or a nested one
+        # painting or by a timer. The message may differ each time, so errors are
+        # told apart by their type and the place where they were raised.
+        # Never show a dialog from another thread or a nested one.
+        frames = traceback.extract_tb(exc_traceback)
+        key = (exc_type, frames[-1].filename, frames[-1].lineno) if frames else text
         if (
-            text in Errors.__shown_uncaught_exceptions
+            key in Errors.__shown_uncaught_exceptions
             or Errors.__is_showing_uncaught_exception
-            or threading.current_thread() is not threading.main_thread()
-            or QApplication.instance() is None
+            or not is_main_thread
         ):
             return
 
-        Errors.__shown_uncaught_exceptions.add(text)
+        Errors.__shown_uncaught_exceptions.add(key)
         Errors.__is_showing_uncaught_exception = True
         try:
             message_box = QMessageBox(

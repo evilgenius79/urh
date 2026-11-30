@@ -76,6 +76,10 @@ class Simulator(QObject):
         self.sender = sender
 
         self.simulation_thread = None
+        # Set by stop() and only cleared by start(): the simulation thread must
+        # not go on after a stop, wherever it is at that moment
+        self._stop_requested = False
+        self._devices_stopped = False
         self._stop_devices_requested.connect(self.__on_stop_devices_requested)
 
     def __initialize_counters(self):
@@ -84,6 +88,8 @@ class Simulator(QObject):
                 item.reset_value()
 
     def start(self):
+        self._stop_requested = False
+        self._devices_stopped = False
         self.reset()
 
         self.transcript.clear()
@@ -129,6 +135,7 @@ class Simulator(QObject):
 
     def stop(self, msg=""):
         in_simulation_thread = threading.current_thread() is self.simulation_thread
+        self._stop_requested = True
         self.simulation_stopped.emit()
 
         if self.is_simulating:
@@ -147,6 +154,11 @@ class Simulator(QObject):
             self.__stop_devices()
 
     def __stop_devices(self):
+        if self._devices_stopped:
+            # e.g. stopped by the user and then again by the ending simulation thread
+            return
+        self._devices_stopped = True
+
         if self.sniffer:
             self.sniffer.stop()
 
@@ -178,7 +190,8 @@ class Simulator(QObject):
             msg.send_recv_messages[:] = []
 
         self.last_sent_message = None
-        self.is_simulating = True
+        # A stop that was requested in the meantime (from another thread) stays
+        self.is_simulating = not self._stop_requested
         self.do_restart = False
         self.current_repeat = 0
         self.log_messages[:] = []
@@ -225,10 +238,14 @@ class Simulator(QObject):
                 self.sender is None or self.sender_ready
             ):
                 return True
-            if self.fatal_device_error_occurred:
+            if self.fatal_device_error_occurred or self._stop_requested:
                 return False
             self.log_message("<i>Waiting for devices</i>")
-            time.sleep(1)
+            # Sleep in small steps to react on a stop
+            for _ in range(20):
+                if self._stop_requested:
+                    return False
+                time.sleep(0.05)
 
         return True
 
@@ -257,7 +274,9 @@ class Simulator(QObject):
 
     def __simulate(self):
         self.simulation_started.emit()
-        self.is_simulating = self.__wait_for_devices()
+        devices_ready = self.__wait_for_devices()
+        # Do not start if the simulation was stopped while waiting
+        self.is_simulating = devices_ready and not self._stop_requested
 
         if not self.is_simulating:
             # Simulation may have ended due to device errors
@@ -266,7 +285,11 @@ class Simulator(QObject):
 
         self.log_message("<b>Simulation is running</b>")
 
-        while self.is_simulating and not self.simulation_is_finished():
+        while (
+            self.is_simulating
+            and not self._stop_requested
+            and not self.simulation_is_finished()
+        ):
             if self.current_item is self.simulator_config.rootItem:
                 next_item = self.current_item.next()
 

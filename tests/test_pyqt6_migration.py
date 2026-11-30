@@ -405,7 +405,24 @@ class TestPyQt6Migration(QtTestCase):
         # This is what a double click on the cell does
         view.edit(model.index(0, 3))
         QApplication.processEvents()
-        self.assertIsNotNone(view.indexWidget(model.index(0, 3)))
+        editor = view.indexWidget(model.index(0, 3))
+        self.assertIsNotNone(editor)
+
+        # The spin boxes can not show the whole range of a wide label. The range
+        # must not shrink just by opening and closing the editor.
+        label = model.data(model.index(0, 3), Qt.ItemDataRole.EditRole)
+        self.assertEqual(list(label), [0, 2**40 - 1])
+        view.itemDelegateForColumn(3).setModelData(editor, model, model.index(0, 3))
+        self.assertEqual(
+            list(model.data(model.index(0, 3), Qt.ItemDataRole.EditRole)),
+            [0, 2**40 - 1],
+        )
+
+        editor.spinbox_random_max.setValue(1000)
+        view.itemDelegateForColumn(3).setModelData(editor, model, model.index(0, 3))
+        self.assertEqual(
+            list(model.data(model.index(0, 3), Qt.ItemDataRole.EditRole)), [0, 1000]
+        )
 
     def test_path_completer(self):
         self.dialog = ProjectDialog(parent=self.form)

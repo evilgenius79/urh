@@ -127,6 +127,13 @@ def main():
     from urh.util.Errors import Errors
 
     Errors.install_excepthook()
+    try:
+        # Let Ctrl+C in the terminal end the application
+        import signal
+
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
+    except (ValueError, OSError):
+        pass
 
     if settings.read("theme_index", 0, int) > 0:
         os.environ["QT_QPA_PLATFORMTHEME"] = "fusion"

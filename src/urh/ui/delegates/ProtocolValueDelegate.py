@@ -126,10 +126,17 @@ class ProtocolValueDelegate(QStyledItemDelegate):
                 Qt.ItemDataRole.EditRole,
             )
         elif isinstance(editor, RandomValueWidget):
-            model.setData(
-                index,
-                [editor.spinbox_random_min.value(), editor.spinbox_random_max.value()],
-                Qt.ItemDataRole.EditRole,
-            )
+            new_values = [
+                editor.spinbox_random_min.value(),
+                editor.spinbox_random_max.value(),
+            ]
+            # The editor can not show values beyond the range of its spin boxes.
+            # Keep such a value unless it was changed in the editor.
+            int_max = 2**31 - 1
+            old_values = list(model.data(index, Qt.ItemDataRole.EditRole))
+            for i, limit in enumerate((int_max - 1, int_max)):
+                if old_values[i] > limit and new_values[i] == limit:
+                    new_values[i] = old_values[i]
+            model.setData(index, new_values, Qt.ItemDataRole.EditRole)
         else:
             super().setModelData(editor, model, index)
