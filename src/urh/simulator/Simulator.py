@@ -37,6 +37,9 @@ from urh.util.ProjectManager import ProjectManager
 class Simulator(QObject):
     simulation_started = pyqtSignal()
     simulation_stopped = pyqtSignal()
+    # Emitted when the simulation thread ends the simulation by itself,
+    # because the devices must be stopped by the thread they live in
+    _stop_devices_requested = pyqtSignal()
 
     def __init__(
         self,
@@ -71,6 +74,9 @@ class Simulator(QObject):
 
         self.sniffer = sniffer
         self.sender = sender
+
+        self.simulation_thread = None
+        self._stop_devices_requested.connect(self.__on_stop_devices_requested)
 
     def __initialize_counters(self):
         for item in self.simulator_config.get_all_items():
@@ -122,6 +128,7 @@ class Simulator(QObject):
             self.sender_ready = True
 
     def stop(self, msg=""):
+        in_simulation_thread = threading.current_thread() is self.simulation_thread
         self.simulation_stopped.emit()
 
         if self.is_simulating:
@@ -130,14 +137,27 @@ class Simulator(QObject):
             )
             self.is_simulating = False
             self.do_restart = False
-            self.simulation_thread.join(2.5)
+            if self.simulation_thread is not None and not in_simulation_thread:
+                self.simulation_thread.join(2.5)
 
-        # stop devices
+        if in_simulation_thread:
+            # A thread can not wait for itself and must not stop the devices
+            self._stop_devices_requested.emit()
+        else:
+            self.__stop_devices()
+
+    def __stop_devices(self):
         if self.sniffer:
             self.sniffer.stop()
 
         if self.sender:
             self.sender.stop()
+
+    @pyqtSlot()
+    def __on_stop_devices_requested(self):
+        if not self.is_simulating:
+            # Not started again in the meantime
+            self.__stop_devices()
 
     def restart(self):
         self.transcript.start_new_round()
@@ -227,6 +247,15 @@ class Simulator(QObject):
         return "".join(result)
 
     def simulate(self):
+        try:
+            self.__simulate()
+        except Exception as e:
+            # Never leave the devices running with a dead simulation thread
+            logger.exception(e)
+            self.log_message("Simulation failed with an error: {}".format(e))
+            self.stop(msg="Error")
+
+    def __simulate(self):
         self.simulation_started.emit()
         self.is_simulating = self.__wait_for_devices()
 
@@ -380,7 +409,6 @@ class Simulator(QObject):
                 and retry < max_retries
             ):
                 received_msg = self.receive_message(sniffer)
-                self.log_message("  Received {} data bits".format(len(received_msg)))
 
                 if not self.is_simulating:
                     return
@@ -390,12 +418,14 @@ class Simulator(QObject):
                         self.resend_last_message()
                         retry += 1
                         continue
-                    elif self.project_manager.simulator_error_handling_index == 1:
-                        self.stop()
-                        return
                     elif self.project_manager.simulator_error_handling_index == 2:
                         self.do_restart = True
                         return
+                    else:
+                        self.stop()
+                        return
+
+                self.log_message("  Received {} data bits".format(len(received_msg)))
 
                 received_msg.decoder = new_message.decoder
                 received_msg.message_type = new_message.message_type
