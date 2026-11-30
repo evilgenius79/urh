@@ -15,6 +15,7 @@ class EditableGraphicView(ZoomableGraphicView):
     save_as_clicked = pyqtSignal()
     export_demodulated_clicked = pyqtSignal()
     create_clicked = pyqtSignal(int, int)
+    create_analytic_signal_clicked = pyqtSignal()
     set_noise_clicked = pyqtSignal()
     participant_changed = pyqtSignal()
 
@@ -181,6 +182,32 @@ class EditableGraphicView(ZoomableGraphicView):
                 create_action.setIcon(QIcon.fromTheme("document-new"))
                 create_action.triggered.connect(self.on_create_action_triggered)
 
+            menu.addSeparator()
+
+        if (
+            self.create_new_signal_enabled
+            and self.signal is not None
+            and self.signal.wav_mode
+            and self.signal.already_demodulated
+        ):
+            # Single channel WAV: Offer to treat it as real-valued modulated signal
+            menu.setToolTipsVisible(True)
+            analytic_action = menu.addAction(
+                self.tr("Create complex signal for demodulation")
+            )
+            analytic_action.setIcon(QIcon.fromTheme("document-new"))
+            analytic_action.setToolTip(
+                self.tr(
+                    "A single channel WAV is interpreted as an already demodulated "
+                    "signal. If it contains a <b>modulated</b> signal instead "
+                    "(e.g. FSK recorded with a soundcard), "
+                    "use this to create a new complex signal (Hilbert transform) "
+                    "that can be demodulated. This signal stays untouched. "
+                    "For keyed tones (ASK/OOK) you may need to increase the noise "
+                    "threshold of the new signal."
+                )
+            )
+            analytic_action.triggered.connect(self.on_analytic_action_triggered)
             menu.addSeparator()
 
         if hasattr(self, "selected_messages"):
@@ -360,6 +387,10 @@ class EditableGraphicView(ZoomableGraphicView):
         self.create_clicked.emit(
             int(self.selection_area.start), int(self.selection_area.end)
         )
+
+    @pyqtSlot()
+    def on_analytic_action_triggered(self):
+        self.create_analytic_signal_clicked.emit()
 
     @pyqtSlot()
     def on_none_participant_action_triggered(self):

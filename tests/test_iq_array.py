@@ -229,3 +229,48 @@ class TestIQArray(unittest.TestCase):
         for func in (get_magnitudes, minmax, afp_demod, create_path, create_live_path):
             self.assertIn("signed char", func.__signatures__, msg=func.__name__)
             self.assertNotIn("char", func.__signatures__, msg=func.__name__)
+
+    def test_from_real_signal_cosine(self):
+        # A real cosine must become a complex exponential with constant magnitude
+        for n in (1000, 1001):  # even and odd number of samples
+            t = np.arange(n)
+            for periods in (1, 37, 400):
+                phase = 2 * np.pi * periods * t / n + 0.3
+                cosine = (0.5 * np.cos(phase)).astype(np.float32)
+
+                iq_array = IQArray.from_real_signal(cosine)
+                self.assertEqual(iq_array.dtype, np.float32)
+                self.assertEqual(iq_array.num_samples, n)
+                self.assertTrue(np.array_equal(iq_array.real, cosine))
+                np.testing.assert_allclose(
+                    iq_array.as_complex64(), 0.5 * np.exp(1j * phase), atol=1e-5
+                )
+                np.testing.assert_allclose(iq_array.magnitudes, 0.5, atol=1e-5)
+
+    def test_from_real_signal_definition(self):
+        # Analytic signal by definition: Spectrum of the real signal
+        # without negative frequencies and with doubled positive frequencies
+        for n in (1, 2, 3, 4, 5, 64, 65, 1000, 1001):
+            real_signal = np.random.RandomState(n).uniform(-1, 1, n)
+
+            weights = np.zeros(n)
+            weights[0] = 1
+            weights[1 : (n + 1) // 2] = 2
+            if n % 2 == 0:
+                weights[n // 2] = 1
+            expected = np.fft.ifft(np.fft.fft(real_signal) * weights)
+            np.testing.assert_allclose(expected.real, real_signal, atol=1e-12)
+
+            iq_array = IQArray.from_real_signal(real_signal)
+            self.assertEqual(iq_array.dtype, np.float32)
+            np.testing.assert_allclose(iq_array.as_complex64(), expected, atol=1e-5)
+
+    def test_from_real_signal_edge_cases(self):
+        empty = IQArray.from_real_signal(np.zeros(0, dtype=np.float32))
+        self.assertEqual(empty.num_samples, 0)
+        self.assertEqual(empty.dtype, np.float32)
+
+        # Hilbert transform of a constant is zero
+        constant = IQArray.from_real_signal(np.full(11, 0.25, dtype=np.float32))
+        self.assertTrue(np.all(constant.real == 0.25))
+        np.testing.assert_allclose(constant.imag, 0, atol=1e-7)

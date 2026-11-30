@@ -233,6 +233,38 @@ class IQArray(object):
             return IQArray(data=np.fromfile(filename, dtype=np.float32))
 
     @staticmethod
+    def from_real_signal(real_signal: np.ndarray):
+        """
+        Create complex (I/Q) data from a real-valued signal by calculating its
+        analytic signal: I is the given signal and Q is its Hilbert transform,
+        so that e.g. cos(wt) becomes exp(jwt). This way the instantaneous amplitude,
+        frequency and phase of a real-valued signal (e.g. an audio recording)
+        are accessible like for any other complex signal.
+
+        The Hilbert transform is calculated in frequency domain
+        (ideal Hilbert transformer), therefore the signal is treated as periodic.
+
+        :param real_signal: one dimensional array of real-valued samples
+        :return: IQArray with data type float32
+        """
+        n = len(real_signal)
+        result = np.empty((n, 2), dtype=np.float32, order="C")
+        result[:, 0] = real_signal
+
+        if n > 0:
+            # Hilbert transform: shift the phase of all positive frequencies by
+            # -90 degrees. DC and (for even n) the Nyquist frequency have no
+            # imaginary counterpart and are zeroed.
+            spectrum = np.fft.rfft(real_signal)
+            spectrum *= -1j
+            spectrum[0] = 0
+            if n % 2 == 0:
+                spectrum[-1] = 0
+            result[:, 1] = np.fft.irfft(spectrum, n)
+
+        return IQArray(result)
+
+    @staticmethod
     def convert_array_to_iq(arr: np.ndarray) -> np.ndarray:
         if arr.ndim == 1:
             if arr.dtype == np.complex64:

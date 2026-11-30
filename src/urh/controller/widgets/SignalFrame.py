@@ -177,6 +177,14 @@ class SignalFrame(QFrame):
             if self.signal.wav_mode:
                 if self.signal.already_demodulated:
                     self.ui.lSignalTyp.setText("Demodulated (1-channel *.wav)")
+                    self.ui.lSignalTyp.setToolTip(
+                        self.tr(
+                            "A single channel WAV is interpreted as an already "
+                            "demodulated signal. If it contains a <b>modulated</b> "
+                            "signal instead, right click the signal and choose "
+                            "<i>Create complex signal for demodulation</i>."
+                        )
+                    )
                 else:
                     self.ui.lSignalTyp.setText("Signal (*.wav)")
             else:
@@ -326,6 +334,9 @@ class SignalFrame(QFrame):
         self.ui.gvSignal.export_demodulated_clicked.connect(self.export_demodulated)
 
         self.ui.gvSignal.create_clicked.connect(self.create_new_signal)
+        self.ui.gvSignal.create_analytic_signal_clicked.connect(
+            self.create_analytic_signal
+        )
         self.ui.gvSignal.zoomed.connect(self.on_signal_zoomed)
         self.ui.gvSpectrogram.zoomed.connect(self.on_spectrum_zoomed)
         self.ui.gvSignal.sel_area_start_end_changed.connect(self.update_selection_area)
@@ -769,6 +780,26 @@ class SignalFrame(QFrame):
             self.signal_created.emit(new_signal)
         else:
             Errors.empty_selection()
+
+    def create_analytic_signal(self):
+        """
+        Create a new complex signal from a real-valued signal (single channel WAV),
+        so it can be demodulated like any other complex signal
+        """
+        self.setCursor(Qt.CursorShape.WaitCursor)
+        try:
+            new_signal = self.signal.create_analytic_signal()
+            if settings.read("auto_detect_new_signals", True, bool):
+                # Parameters of the real-valued signal do not fit for the complex one
+                new_signal.auto_detect(detect_modulation=True, detect_noise=False)
+        except Exception as e:
+            # e.g. not enough memory for the transform of a long recording
+            Errors.exception(e)
+            return
+        finally:
+            self.unsetCursor()
+
+        self.signal_created.emit(new_signal)
 
     def my_close(self):
         not_show = settings.read("not_show_close_dialog", False, type=bool)

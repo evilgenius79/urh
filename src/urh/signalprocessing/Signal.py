@@ -103,20 +103,20 @@ class Signal(QObject):
                 self.__load_complex_file(filename)
 
             self.filename = filename
-
-            default_noise_threshold = settings.read(
-                "default_noise_threshold", "automatic"
-            )
-            if default_noise_threshold == "automatic":
-                self.noise_threshold = AutoInterpretation.detect_noise_level(
-                    self.iq_array.magnitudes
-                )
-            else:
-                self.noise_threshold = (
-                    float(default_noise_threshold) / 100 * self.max_magnitude
-                )
+            self.__set_default_noise_threshold()
         else:
             self.filename = ""
+
+    def __set_default_noise_threshold(self):
+        default_noise_threshold = settings.read("default_noise_threshold", "automatic")
+        if default_noise_threshold == "automatic":
+            self.noise_threshold = AutoInterpretation.detect_noise_level(
+                self.iq_array.magnitudes
+            )
+        else:
+            self.noise_threshold = (
+                float(default_noise_threshold) / 100 * self.max_magnitude
+            )
 
     def __load_complex_file(self, filename: str):
         self.iq_array = IQArray.from_file(filename)
@@ -564,6 +564,32 @@ class Signal(QObject):
         new_signal.changed = True
         new_signal.sample_rate = self.sample_rate
         new_signal.frequency = self.frequency
+        return new_signal
+
+    def create_analytic_signal(self):
+        """
+        Create a new complex (I/Q) signal from the real part of this signal
+        by calculating its analytic signal (Hilbert transform).
+        This way a real-valued modulated signal, e.g. a single channel WAV that was
+        recorded with a soundcard, can be demodulated like any other complex signal.
+
+        This signal is not altered.
+
+        :return: the new complex signal
+        """
+        data = IQArray.from_real_signal(self.iq_array.convert_to(np.float32)[:, 0]).data
+
+        peak = np.max(np.abs(data)) if len(data) > 0 else 0
+        if peak > 1:
+            # The Hilbert transform is not limited to the value range of the real
+            # signal. Scale down so that the samples stay in the valid range [-1, 1],
+            # otherwise they overflow when they are converted, e.g. for saving as WAV.
+            np.divide(data, peak, out=data)
+
+        new_signal = self.create_new(new_data=data, new_timestamp=self.timestamp)
+        new_signal.name = self.name + "-complex"
+        new_signal.__already_demodulated = False
+        new_signal.__set_default_noise_threshold()
         return new_signal
 
     def get_thresholds_for_center(self, center: float, spacing=None):
