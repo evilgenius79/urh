@@ -801,13 +801,6 @@ class SignalFrame(QFrame):
         else:
             self.save_signal_as()
 
-    def __get_flipper_frequency(self):
-        # Frequency for saving as Flipper Zero file: A signal only knows
-        # its frequency when it was loaded from such a file
-        if self.signal.flipper_frequency is not None:
-            return self.signal.flipper_frequency
-        return self.project_manager.device_conf["frequency"]
-
     def save_signal_as(self):
         try:
             FileOperator.ask_signal_file_name_and_save(
@@ -815,8 +808,9 @@ class SignalFrame(QFrame):
                 self.signal.iq_array,
                 self.signal.sample_rate,
                 self.signal.wav_mode,
-                frequency=self.__get_flipper_frequency(),
+                frequency=self.signal.frequency,
                 preset=self.signal.flipper_preset,
+                default_frequency=self.project_manager.device_conf["frequency"],
             )
         except Exception as e:
             Errors.exception(e)
@@ -852,8 +846,9 @@ class SignalFrame(QFrame):
                     filename,
                     self.signal.sample_rate,
                     num_channels=1,
-                    frequency=self.__get_flipper_frequency(),
+                    frequency=self.signal.frequency,
                     preset=self.signal.flipper_preset,
+                    default_frequency=self.project_manager.device_conf["frequency"],
                 )
                 self.unsetCursor()
             except Exception as e:

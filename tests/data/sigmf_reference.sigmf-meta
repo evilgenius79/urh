@@ -1,0 +1,24 @@
+{
+    "global": {
+        "core:datatype": "cu16_be",
+        "core:description": "Reference recording for the tests of URH, written with the official sigmf Python package 1.14.0",
+        "core:num_channels": 1,
+        "core:offset": 0,
+        "core:sample_rate": 250000,
+        "core:sha512": "8de67622e5ba44873185b74ceb260af7fb6d48269f03070e0e84e5530fe5ab8812ffa9856e2c2bc913ec6dee0104d25a8ffc8571464aa451443b7e134056c256",
+        "core:version": "1.2.6"
+    },
+    "captures": [
+        {
+            "core:frequency": 433920000,
+            "core:sample_start": 0
+        }
+    ],
+    "annotations": [
+        {
+            "core:label": "example",
+            "core:sample_count": 8,
+            "core:sample_start": 4
+        }
+    ]
+}

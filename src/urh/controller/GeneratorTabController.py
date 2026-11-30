@@ -485,7 +485,7 @@ class GeneratorTabController(QWidget):
                 modulated_samples,
                 sample_rate=sample_rate,
                 parent=self,
-                frequency=self.project_manager.device_conf["frequency"],
+                default_frequency=self.project_manager.device_conf["frequency"],
             )
         except Exception as e:
             Errors.exception(e)

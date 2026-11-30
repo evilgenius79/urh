@@ -14,7 +14,7 @@ from urh import settings
 from urh.ainterpretation import AutoInterpretation
 from urh.signalprocessing.Filter import Filter
 from urh.signalprocessing.IQArray import IQArray
-from urh.util import FileOperator
+from urh.util import FileOperator, SigMF
 from urh.util.Logger import logger
 
 
@@ -60,6 +60,9 @@ class Signal(QObject):
         self._noise_threshold = 0
         self.__sample_rate = sample_rate
         self.__timestamp = timestamp
+        # Center frequency of the recording in Hz, None if unknown.
+        # It is known for SigMF recordings and Flipper Zero files
+        self.frequency = None
         self.noise_min_plot = 0
         self.noise_max_plot = 0
         self.block_protocol_update = False
@@ -68,8 +71,7 @@ class Signal(QObject):
 
         self.wav_mode = filename.endswith(".wav")
         self.flipper_raw_mode = filename.endswith(".sub")
-        # Frequency (Hz) and preset from the header of a loaded Flipper file
-        self.flipper_frequency = None
+        # Preset from the header of a loaded Flipper file
         self.flipper_preset = None
         self.__changed = False
         if modulation is None:
@@ -92,6 +94,11 @@ class Signal(QObject):
                 self.__load_sub_file(filename)
             elif filename.endswith(".coco"):
                 self.__load_compressed_complex(filename)
+            elif SigMF.is_sigmf_file(filename):
+                self.__load_sigmf_file(filename)
+                # Reference the recording by its dataset file,
+                # no matter if it was opened with the metadata or the dataset file
+                filename = SigMF.get_filenames(filename)[1]
             else:
                 self.__load_complex_file(filename)
 
@@ -186,7 +193,7 @@ class Signal(QObject):
                 key, _, value = line.partition(":")
                 if key == "Frequency":
                     try:
-                        self.flipper_frequency = int(value)
+                        self.frequency = int(value)
                     except ValueError:
                         pass
                 elif key == "Preset":
@@ -229,6 +236,12 @@ class Signal(QObject):
         extracted_filename = os.path.join(QDir.tempPath(), obj.getnames()[0])
         self.__load_complex_file(extracted_filename)
         os.remove(extracted_filename)
+
+    def __load_sigmf_file(self, filename: str):
+        data, sample_rate, self.frequency = SigMF.read(filename)
+        self.iq_array = IQArray(data)
+        if sample_rate is not None:
+            self.sample_rate = sample_rate
 
     @property
     def already_demodulated(self) -> bool:
@@ -483,8 +496,13 @@ class Signal(QObject):
 
     def save_as(self, filename: str):
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        if SigMF.is_sigmf_file(filename):
+            # Reference the recording by its dataset file, like after loading it
+            filename = SigMF.get_filenames(filename)[1]
+        # A SigMF recording that is saved in place keeps its other metadata
+        keep_metadata = filename == self.filename
         self.filename = filename
-        FileOperator.save_signal(self)
+        FileOperator.save_signal(self, keep_metadata)
         self.name = os.path.splitext(os.path.basename(filename))[0]
         self.changed = False
         QApplication.restoreOverrideCursor()
@@ -541,11 +559,11 @@ class Signal(QObject):
         new_signal.__center = self.center
         new_signal.wav_mode = self.wav_mode
         new_signal.flipper_raw_mode = self.flipper_raw_mode
-        new_signal.flipper_frequency = self.flipper_frequency
         new_signal.flipper_preset = self.flipper_preset
         new_signal.__already_demodulated = self.__already_demodulated
         new_signal.changed = True
         new_signal.sample_rate = self.sample_rate
+        new_signal.frequency = self.frequency
         return new_signal
 
     def get_thresholds_for_center(self, center: float, spacing=None):

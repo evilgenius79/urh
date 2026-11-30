@@ -518,7 +518,7 @@ class SimulatorDialog(QDialog):
                 parent=self,
             )
             if filename:
-                data.tofile(filename)
+                # File was already written in the format given by its extension
                 self.rx_file_saved.emit(filename)
 
     @pyqtSlot()

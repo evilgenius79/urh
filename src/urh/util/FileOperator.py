@@ -6,11 +6,12 @@ import zipfile
 
 import numpy as np
 from PyQt6.QtCore import QDir
-from PyQt6.QtWidgets import QFileDialog
+from PyQt6.QtWidgets import QFileDialog, QMessageBox
 
 from urh.ainterpretation import AutoInterpretation
 from urh.cythonext import signal_functions
 from urh.signalprocessing.IQArray import IQArray
+from urh.util import SigMF
 from urh.util.Errors import Errors
 
 archives = {}
@@ -52,13 +53,21 @@ SIMULATOR_FILE_FILTER = "Simulator Profile (*.sim.xml *.sim)"
 TAR_FILE_FILTER = "Tar Archive (*.tar *.tar.gz *.tar.bz2)"
 ZIP_FILE_FILTER = "Zip Archive (*.zip)"
 SUB_FILE_FILTER = "Flipper Zero SubGHz RAW (*.sub)"
+SIGMF_FILE_FILTER = "SigMF Recording (*{} *{})".format(
+    SigMF.META_EXTENSION, SigMF.DATA_EXTENSION
+)
 
 
 def __get__name_filter_for_signals() -> str:
     return ";;".join(
         [EVERYTHING_FILE_FILTER]
         + SIGNAL_NAME_FILTERS
-        + [COMPRESSED_COMPLEX_FILE_FILTER, WAV_FILE_FILTER, SUB_FILE_FILTER]
+        + [
+            COMPRESSED_COMPLEX_FILE_FILTER,
+            WAV_FILE_FILTER,
+            SUB_FILE_FILTER,
+            SIGMF_FILE_FILTER,
+        ]
     )
 
 
@@ -140,10 +149,34 @@ def ask_save_file_name(
     if dialog.exec():
         filename = dialog.selectedFiles()[0]
 
+    if filename and not __confirm_overwriting_sigmf_recording(filename, caption):
+        filename = None
+
     if filename:
         RECENT_PATH = os.path.split(filename)[0]
 
     return filename
+
+
+def __confirm_overwriting_sigmf_recording(filename: str, caption: str) -> bool:
+    """
+    A SigMF recording is saved as two files, but the save dialog only asks before
+    overwriting the selected one. So ask if only the other file of the recording exists.
+    """
+    if not SigMF.is_sigmf_file(filename) or os.path.exists(filename):
+        return True
+
+    other_filename = next(f for f in SigMF.get_filenames(filename) if f != filename)
+    if not os.path.exists(other_filename):
+        return True
+
+    reply = QMessageBox.question(
+        None,
+        caption,
+        "{} already exists and is part of the SigMF recording.\n"
+        "Do you want to replace it?".format(os.path.basename(other_filename)),
+    )
+    return reply == QMessageBox.StandardButton.Yes
 
 
 def ask_signal_file_name_and_save(
@@ -154,6 +187,7 @@ def ask_signal_file_name_and_save(
     parent=None,
     frequency=None,
     preset=None,
+    default_frequency=None,
 ) -> str:
     if wav_only:
         if not signal_name.endswith(".wav") and not signal_name.endswith(".wave"):
@@ -186,6 +220,7 @@ def ask_signal_file_name_and_save(
                 sample_rate=sample_rate,
                 frequency=frequency,
                 preset=preset,
+                default_frequency=default_frequency,
             )
         except Exception as e:
             Errors.exception(e)
@@ -242,7 +277,18 @@ def save_data(
     num_channels=2,
     frequency=None,
     preset=None,
+    keep_metadata=False,
+    default_frequency=None,
 ):
+    """
+    Save the data in the format given by the extension of the filename
+
+    :param frequency: center frequency of the data in Hz, None if unknown
+    :param preset: Preset for Flipper Zero files (*.sub)
+    :param keep_metadata: keep metadata of an existing SigMF recording
+    :param default_frequency: frequency in Hz for formats that need one (*.sub),
+                              used if the frequency of the data is unknown
+    """
     if not isinstance(data, IQArray):
         data = IQArray(data)
 
@@ -255,12 +301,17 @@ def save_data(
             # Flipper Zero files contain demodulated data, so demodulate IQ data first
             data = IQArray(demodulate_ook(data), skip_conversion=True)
 
+        if frequency is None:
+            frequency = 433920000 if default_frequency is None else default_frequency
+
         data.export_to_sub(
             filename,
-            433920000 if frequency is None else frequency,
+            frequency,
             "FuriHalSubGhzPresetOok650Async" if preset is None else preset,
             sample_rate,
         )
+    elif SigMF.is_sigmf_file(filename):
+        SigMF.write(filename, data.data, sample_rate, frequency, keep_metadata)
     else:
         data.tofile(filename)
 
@@ -274,13 +325,14 @@ def save_data(
             rewrite_tar(archive)
 
 
-def save_signal(signal):
+def save_signal(signal, keep_metadata=False):
     save_data(
         signal.iq_array.data,
         signal.filename,
         signal.sample_rate,
-        frequency=signal.flipper_frequency,
+        frequency=signal.frequency,
         preset=signal.flipper_preset,
+        keep_metadata=keep_metadata,
     )
 
 

@@ -4,6 +4,7 @@ from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import QMessageBox
 
 from urh.controller.dialogs.SendRecvDialog import SendRecvDialog
+from urh.dev import config
 from urh.dev.VirtualDevice import Mode, VirtualDevice
 from urh.ui.painting.LiveSceneManager import LiveSceneManager
 from urh.util import FileOperator
@@ -121,12 +122,16 @@ class ReceiveDialog(SendRecvDialog):
             Formatter.local_decimal_seperator(), "_"
         ).replace("_000", "")
 
+        # Devices that can not be tuned, like a sound card, have no center frequency
+        device_conf = config.DEVICE_CONFIG.get(
+            dev.name, config.DEVICE_CONFIG["Fallback"]
+        )
         filename = FileOperator.ask_signal_file_name_and_save(
             initial_name,
             data,
             sample_rate=dev.sample_rate,
             parent=self,
-            frequency=dev.frequency,
+            frequency=dev.frequency if "center_freq" in device_conf else None,
         )
         self.already_saved = True
         if filename is not None and filename not in (

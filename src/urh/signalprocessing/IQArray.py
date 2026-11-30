@@ -6,6 +6,7 @@ import wave
 import numpy as np
 
 from urh.cythonext.util import get_magnitudes
+from urh.util import SigMF
 
 
 class IQArray(object):
@@ -121,6 +122,8 @@ class IQArray(object):
             self.convert_to(np.uint16).tofile(filename)
         elif filename.endswith(".complex32s") or filename.endswith(".cs16"):
             self.convert_to(np.int16).tofile(filename)
+        elif SigMF.is_sigmf_file(filename):
+            SigMF.write(filename, self.__data)
         else:
             self.convert_to(np.float32).tofile(filename)
 
@@ -223,6 +226,9 @@ class IQArray(object):
         elif filename.endswith(".complex32s") or filename.endswith(".cs16"):
             # two 16 bit signed integers
             return IQArray(data=np.fromfile(filename, dtype=np.int16))
+        elif SigMF.is_sigmf_file(filename):
+            # data type is given by the metadata file of the recording
+            return IQArray(data=SigMF.read(filename)[0])
         else:
             return IQArray(data=np.fromfile(filename, dtype=np.float32))
 

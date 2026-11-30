@@ -33,7 +33,7 @@ from urh.plugins.PluginManager import PluginManager
 from urh.signalprocessing.ProtocolAnalyzer import ProtocolAnalyzer
 from urh.signalprocessing.Signal import Signal
 from urh.ui.ui_main import Ui_MainWindow
-from urh.util import FileOperator, util
+from urh.util import FileOperator, SigMF, util
 from urh.util.Errors import Errors
 from urh.util.Logger import logger
 from urh.util.ProjectManager import ProjectManager
@@ -423,7 +423,7 @@ class MainController(QMainWindow):
             filename, sig_name, sample_rate=sample_rate, timestamp=signal_timestamp
         )
 
-        self.file_proxy_model.open_files.add(filename)
+        self.file_proxy_model.open_files.add(signal.filename)
         self.add_signal(signal, group_id)
 
     def add_signal(self, signal, group_id=0, index=-1):
@@ -514,6 +514,7 @@ class MainController(QMainWindow):
         if num_files == 0:
             return
 
+        sigmf_recordings = set()
         for i, filename in enumerate(filepaths):
             if not os.path.exists(filename):
                 continue
@@ -552,6 +553,24 @@ class MainController(QMainWindow):
                     Errors.generic_error(
                         "Unsupported WAV type",
                         "Only uncompressed WAVs (PCM) are supported.",
+                        str(e),
+                    )
+                    continue
+                self.add_signalfile(
+                    filename, group_id, enforce_sample_rate=enforce_sample_rate
+                )
+            elif SigMF.is_sigmf_file(filename):
+                # Metadata and dataset file form one recording, so open it only once
+                filename = SigMF.get_filenames(filename)[1]
+                if filename in sigmf_recordings:
+                    continue
+                sigmf_recordings.add(filename)
+                try:
+                    SigMF.read_metadata(filename)
+                except (OSError, ValueError) as e:
+                    Errors.generic_error(
+                        "Unsupported SigMF recording",
+                        "This SigMF recording can not be opened.",
                         str(e),
                     )
                     continue

@@ -92,7 +92,7 @@ class TestFlipperSub(QtTestCase):
         # Durations are absolute, so sample rate of project must not matter
         signal = Signal(filename, "", sample_rate=2e6)
         self.assertEqual(signal.sample_rate, 1e6)
-        self.assertEqual(signal.flipper_frequency, 315000000)
+        self.assertEqual(signal.frequency, 315000000)
         self.assertEqual(signal.flipper_preset, "FuriHalSubGhzPresetOok650Async")
 
         self.assertEqual(signal.num_samples, sum(map(abs, values)))
