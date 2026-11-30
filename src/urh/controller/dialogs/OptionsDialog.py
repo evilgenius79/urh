@@ -262,7 +262,9 @@ class OptionsDialog(QDialog):
         )
 
         completer = QCompleter()
-        completer.setModel(QFileSystemModel(completer))
+        fs_model = QFileSystemModel(completer)
+        fs_model.setRootPath("")  # model is empty without a root path
+        completer.setModel(fs_model)
         self.ui.lineEditGRPythonInterpreter.setCompleter(completer)
 
         self.ui.doubleSpinBoxFontSize.setValue(QApplication.font().pointSizeF())

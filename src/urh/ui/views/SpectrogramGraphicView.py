@@ -101,7 +101,7 @@ class SpectrogramGraphicView(ZoomableGraphicView):
     def emit_selection_start_end_changed(self):
         h = self.sceneRect().height()
         self.sel_area_start_end_changed.emit(
-            h - self.selection_area.end, h - self.selection_area.start
+            int(h - self.selection_area.end), int(h - self.selection_area.start)
         )
 
     @pyqtSlot()

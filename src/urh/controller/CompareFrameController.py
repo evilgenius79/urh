@@ -1477,15 +1477,17 @@ class CompareFrameController(QWidget):
         states_by_message_type = defaultdict(list)
         for i, msg in enumerate(self.proto_analyzer.messages):
             state = (
-                Qt.CheckState.Unchecked
+                Qt.CheckState.Unchecked.value
                 if i in self.protocol_model.hidden_rows
-                else Qt.CheckState.Checked
+                else Qt.CheckState.Checked.value
             )
             states_by_message_type[msg.message_type].append(state)
 
         for msg_type, states in states_by_message_type.items():
             msg_type.show = (
-                states[0] if len(set(states)) == 1 else Qt.CheckState.PartiallyChecked
+                states[0]
+                if len(set(states)) == 1
+                else Qt.CheckState.PartiallyChecked.value
             )
 
         self.message_type_table_model.update()

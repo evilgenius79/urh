@@ -1800,7 +1800,7 @@ class SignalFrame(QFrame):
     @pyqtSlot(float)
     def on_gv_spectrogram_y_scale_changed(self, scale: float):
         self.ui.sliderYScale.blockSignals(True)
-        self.ui.sliderYScale.setValue(self.ui.sliderYScale.value() * scale)
+        self.ui.sliderYScale.setValue(int(round(self.ui.sliderYScale.value() * scale)))
         self.ui.sliderYScale.blockSignals(False)
 
     @pyqtSlot(float, float)

@@ -72,7 +72,9 @@ class MessageTypeTableModel(QAbstractTableModel):
         if role == Qt.ItemDataRole.CheckStateRole:
             if index.column() == 0:
                 message_type = self.message_types[index.row()]
-                message_type.show = value
+                message_type.show = (
+                    value.value if isinstance(value, Qt.CheckState) else value
+                )
                 self.message_type_visibility_changed.emit(message_type)
         elif role == Qt.ItemDataRole.EditRole:
             if index.column() == 0 and value:

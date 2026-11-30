@@ -39,12 +39,15 @@ class Plugin(QObject):
 
     @property
     def enabled(self) -> bool:
-        return self.__enabled
+        return self.__enabled == Qt.CheckState.Checked
 
     @enabled.setter
     def enabled(self, value: bool):
-        if value != self.__enabled:
-            self.__enabled = Qt.CheckState.Checked if value else Qt.CheckState.Unchecked
+        if isinstance(value, Qt.CheckState):
+            value = value != Qt.CheckState.Unchecked
+        new_state = Qt.CheckState.Checked if value else Qt.CheckState.Unchecked
+        if new_state != self.__enabled:
+            self.__enabled = new_state
             self.enabled_changed.emit()
 
     def load_description(self):

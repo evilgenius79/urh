@@ -90,7 +90,9 @@ class ProtocolTreeView(QTreeView):
 
     def dropEvent(self, event: QDropEvent):
         if len(event.mimeData().urls()) > 0:
-            group_id = self.model().get_group_id_for_index(self.indexAt(event.pos()))
+            group_id = self.model().get_group_id_for_index(
+                self.indexAt(event.position().toPoint())
+            )
             self.files_dropped_on_group.emit(event.mimeData().urls(), group_id)
         else:
             super().dropEvent(event)

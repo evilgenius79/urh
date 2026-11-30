@@ -68,7 +68,9 @@ class SniffSettingsWidget(QWidget):
 
         # Auto Complete like a Boss
         completer = QCompleter()
-        completer.setModel(QFileSystemModel(completer))
+        fs_model = QFileSystemModel(completer)
+        fs_model.setRootPath("")  # model is empty without a root path
+        completer.setModel(fs_model)
         self.ui.lineEdit_sniff_OutputFile.setCompleter(completer)
 
         self.signals = signals

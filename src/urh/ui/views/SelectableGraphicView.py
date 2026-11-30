@@ -111,7 +111,7 @@ class SelectableGraphicView(QGraphicsView):
             return
 
         cursor = self.cursor().shape()
-        has_shift_modifier = event.modifiers() == Qt.Modifier.SHIFT
+        has_shift_modifier = event.modifiers() == Qt.KeyboardModifier.ShiftModifier
         is_in_shift_mode = (
             (has_shift_modifier and self.hold_shift_to_drag)
             or (not has_shift_modifier and not self.hold_shift_to_drag)
@@ -356,7 +356,7 @@ class SelectableGraphicView(QGraphicsView):
 
     def emit_selection_start_end_changed(self):
         self.sel_area_start_end_changed.emit(
-            self.selection_area.start, self.selection_area.end
+            int(self.selection_area.start), int(self.selection_area.end)
         )
 
     def view_rect(self) -> QRectF:

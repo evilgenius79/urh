@@ -33,7 +33,7 @@ class MessageType(list):
         super().__init__(iterable)
 
         self.name = name
-        self.show = Qt.CheckState.Checked
+        self.show = Qt.CheckState.Checked.value
         self.__id = str(uuid.uuid4()) if id is None else id
 
         self.assigned_by_logic_analyzer = False

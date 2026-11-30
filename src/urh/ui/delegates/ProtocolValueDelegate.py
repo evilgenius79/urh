@@ -20,7 +20,9 @@ class ExternalProgramWidget(QWidget):
         super().__init__(parent)
 
         completer = QCompleter()
-        completer.setModel(QFileSystemModel(completer))
+        fs_model = QFileSystemModel(completer)
+        fs_model.setRootPath("")  # model is empty without a root path
+        completer.setModel(fs_model)
         self.line_edit_external_program = QLineEdit()
         self.line_edit_external_program.setCompleter(completer)
         self.line_edit_external_program.setPlaceholderText(
@@ -89,9 +91,14 @@ class ProtocolValueDelegate(QStyledItemDelegate):
             return ExternalProgramWidget(parent)
         elif lbl.value_type_index == 4:
             random_widget = RandomValueWidget(parent)
-            random_widget.spinbox_random_min.setMaximum(lbl.fuzz_maximum - 2)
+            int_max = 2**31 - 1  # QSpinBox is limited to a C int
+            random_widget.spinbox_random_min.setMaximum(
+                min(lbl.fuzz_maximum - 2, int_max - 1)
+            )
             random_widget.spinbox_random_max.setMinimum(1)
-            random_widget.spinbox_random_max.setMaximum(lbl.fuzz_maximum - 1)
+            random_widget.spinbox_random_max.setMaximum(
+                min(lbl.fuzz_maximum - 1, int_max)
+            )
 
             return random_widget
         else:
@@ -103,8 +110,9 @@ class ProtocolValueDelegate(QStyledItemDelegate):
             editor.line_edit_external_program.setText(item)
         elif isinstance(editor, RandomValueWidget):
             items = index.model().data(index, Qt.ItemDataRole.EditRole)
-            editor.spinbox_random_max.setValue(items[1])
-            editor.spinbox_random_min.setValue(items[0])
+            int_max = 2**31 - 1
+            editor.spinbox_random_max.setValue(min(items[1], int_max))
+            editor.spinbox_random_min.setValue(min(items[0], int_max - 1))
         else:
             super().setEditorData(editor, index)
 

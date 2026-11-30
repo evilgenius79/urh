@@ -58,7 +58,7 @@ class ProjectDialog(QDialog):
         self.participant_table_model.update()
 
         self.ui.lineEditBroadcastAddress.setValidator(
-            QRegularExpressionValidator(QRegularExpression("([a-fA-F ]|[0-9]){,}"))
+            QRegularExpressionValidator(QRegularExpression("([a-fA-F ]|[0-9])*"))
         )
 
         self.sample_rate = self.ui.spinBoxSampleRate.value()
@@ -74,7 +74,9 @@ class ProjectDialog(QDialog):
         self.setModal(True)
 
         completer = QCompleter()
-        completer.setModel(QFileSystemModel(completer))
+        fs_model = QFileSystemModel(completer)
+        fs_model.setRootPath("")  # model is empty without a root path
+        completer.setModel(fs_model)
         self.ui.lineEdit_Path.setCompleter(completer)
 
         self.create_connects()

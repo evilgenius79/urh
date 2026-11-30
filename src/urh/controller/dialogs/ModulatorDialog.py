@@ -7,7 +7,7 @@ from PyQt6.QtGui import (
     QResizeEvent,
     QKeyEvent,
     QIcon,
-    QRegularExpressionValidator,
+    QValidator,
 )
 from PyQt6.QtWidgets import QDialog, QMessageBox, QLineEdit
 
@@ -17,6 +17,47 @@ from urh.signalprocessing.Modulator import Modulator
 from urh.signalprocessing.ProtocolAnalyzer import ProtocolAnalyzer
 from urh.ui.ui_modulation import Ui_DialogModulation
 from urh.util.Logger import logger
+
+
+class ModulationParametersValidator(QValidator):
+    """
+    Validates the parameters of a modulation, which are separated by slashes.
+
+    A single regular expression with a counted repetition is no option here,
+    because it gets too large for modulations with many parameters.
+    """
+
+    def __init__(self, parameter_regex: str, num_parameters: int, parent=None):
+        super().__init__(parent)
+        self.parameter_regex = QRegularExpression(
+            QRegularExpression.anchoredPattern(parameter_regex)
+        )
+        self.num_parameters = num_parameters
+
+    def validate(self, text: str, pos: int):
+        parameters = text.split("/")
+        if len(parameters) > self.num_parameters:
+            return QValidator.State.Invalid, text, pos
+
+        state = (
+            QValidator.State.Acceptable
+            if len(parameters) == self.num_parameters
+            else QValidator.State.Intermediate
+        )
+        for parameter in parameters:
+            match = self.parameter_regex.match(
+                parameter,
+                0,
+                QRegularExpression.MatchType.PartialPreferCompleteMatch,
+            )
+            if match.hasMatch():
+                continue
+            elif parameter == "" or match.hasPartialMatch():
+                state = QValidator.State.Intermediate
+            else:
+                return QValidator.State.Invalid, text, pos
+
+        return state, text, pos
 
 
 class ModulatorDialog(QDialog):
@@ -451,9 +492,8 @@ class ModulatorDialog(QDialog):
         else:
             raise ValueError("Unknown modulation type")
 
-        full_regex = r"^(" + regex + r"/){" + str(n) + "}" + regex + r"$"
         self.ui.lineEditParameters.setValidator(
-            QRegularExpressionValidator(QRegularExpression(full_regex))
+            ModulationParametersValidator(regex, n + 1, self.ui.lineEditParameters)
         )
         self.ui.lineEditParameters.setText(self.current_modulator.parameters_string)
 

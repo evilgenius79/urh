@@ -25,7 +25,11 @@ class PluginListModel(QAbstractListModel):
         if role == Qt.ItemDataRole.DisplayRole:
             return self.plugins[row].name
         elif role == Qt.ItemDataRole.CheckStateRole:
-            return self.plugins[row].enabled
+            return (
+                Qt.CheckState.Checked
+                if self.plugins[row].enabled
+                else Qt.CheckState.Unchecked
+            )
         elif (
             role == Qt.ItemDataRole.ForegroundRole
             and self.plugins[row] in self.highlighted_plugins

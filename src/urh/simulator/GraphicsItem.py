@@ -72,7 +72,7 @@ class GraphicsItem(QGraphicsObject):
         self.update()
 
     def dragMoveEvent(self, event: QDropEvent):
-        self.update_drop_indicator(event.position().toPoint())
+        self.update_drop_indicator(event.pos())
 
     def get_scene_children(self):
         return [

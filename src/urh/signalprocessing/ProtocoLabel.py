@@ -55,7 +55,7 @@ class ProtocolLabel(object):
 
         self.apply_decoding = True
         self.color_index = color_index
-        self.show = Qt.CheckState.Checked
+        self.show = Qt.CheckState.Checked.value
 
         self.__fuzz_me = Qt.CheckState.Checked
         self.fuzz_values = []
@@ -241,7 +241,11 @@ class ProtocolLabel(object):
                 "end": str(self.end),
                 "color_index": str(self.color_index),
                 "apply_decoding": str(self.apply_decoding),
-                "show": str(self.show),
+                "show": str(
+                    self.show.value
+                    if isinstance(self.show, Qt.CheckState)
+                    else int(self.show)
+                ),
                 "display_format_index": str(self.display_format_index),
                 "display_bit_order_index": str(self.display_bit_order_index),
                 "display_endianness": str(self.display_endianness),
@@ -272,10 +276,18 @@ class ProtocolLabel(object):
             True if tag.get("apply_decoding", "True") == "True" else False
         )
 
+        show_attr = tag.get("show", 0)
+        if show_attr in (
+            "CheckState.Checked",
+            "CheckState.PartiallyChecked",
+        ):  # written by 2.10.0
+            show_attr = 2
+        elif show_attr == "CheckState.Unchecked":
+            show_attr = 0
         result.show = (
-            Qt.CheckState.Checked
-            if Formatter.str2val(tag.get("show", 0), int)
-            else Qt.CheckState.Unchecked
+            Qt.CheckState.Checked.value
+            if Formatter.str2val(show_attr, int)
+            else Qt.CheckState.Unchecked.value
         )
         result.fuzz_me = (
             Qt.CheckState.Checked
