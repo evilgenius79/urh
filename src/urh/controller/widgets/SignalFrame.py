@@ -58,6 +58,14 @@ class SignalFrame(QFrame):
     apply_to_all_clicked = pyqtSignal(Signal)
     sort_action_clicked = pyqtSignal()
 
+    # Upper bound for the Y-Scale found by autoscale. The scene height in pixels
+    # (Y-Scale * height of the view) must fit into the int range of the scroll bars
+    MAX_Y_AUTOSCALE_FACTOR = 10**5
+
+    # Value of noise in demodulated FSK and PSK signals (not in ASK ones, where it
+    # is zero), see NOISE_FSK_PSK in cythonext/signal_functions.pyx
+    DEMOD_NOISE_FSK_PSK = -4
+
     @property
     def proto_view(self):
         return self.ui.txtEdProto.cur_view
@@ -77,6 +85,19 @@ class SignalFrame(QFrame):
         self.ui.setupUi(self)
 
         util.set_splitter_stylesheet(self.ui.splitter)
+
+        # Signal view the Y-Scale slider currently belongs to
+        self.y_scale_view = self.__current_y_scale_view
+        # Remembered Y-Scales: signal view -> (slider value, autoscale)
+        self.y_scales = dict()
+        # Result of autoscale: (continuous Y-Scale, vertical center of the view in
+        # scene coordinates), None if the slider value and the default center apply
+        self.y_autoscale = None
+        # Autoscale is also offered at the slider itself
+        self.ui.sliderYScale.setContextMenuPolicy(
+            Qt.ContextMenuPolicy.ActionsContextMenu
+        )
+        self.ui.sliderYScale.addAction(self.ui.gvSignal.autoscale_y_action)
 
         self.__set_spectrogram_adjust_widgets_visibility()
         self.ui.gvSignal.init_undo_stack(self.undo_stack)
@@ -254,6 +275,9 @@ class SignalFrame(QFrame):
             self.signal.modulation_type_changed.connect(
                 self.ui.cbModulationType.setCurrentText
             )
+            self.signal.modulation_type_changed.connect(
+                self.on_signal_modulation_type_changed
+            )
             self.signal.tolerance_changed.connect(self.ui.spinBoxTolerance.setValue)
             self.signal.protocol_needs_update.connect(self.refresh_protocol)
             self.signal.data_edited.connect(
@@ -297,6 +321,7 @@ class SignalFrame(QFrame):
         self.ui.gvSignal.set_noise_clicked.connect(
             self.on_set_noise_in_graphic_view_clicked
         )
+        self.ui.gvSignal.autoscale_y_clicked.connect(self.autoscale_y)
         self.ui.gvSignal.save_as_clicked.connect(self.save_signal_as)
         self.ui.gvSignal.export_demodulated_clicked.connect(self.export_demodulated)
 
@@ -493,7 +518,17 @@ class SignalFrame(QFrame):
             t = num_samples / self.signal.sample_rate
             self.ui.lDuration.setText(Formatter.science_time(t))
 
-    def on_slider_y_scale_value_changed(self):
+    def on_slider_y_scale_value_changed(self, value: int = None):
+        """
+        Apply the Y-Scale to the current signal view
+
+        :param value: new value if the slider was moved (signal valueChanged),
+                      None if the current Y-Scale just needs to be applied again
+        """
+        if value is not None:
+            # The slider value takes over from a previous autoscale
+            self.__set_y_autoscale(None)
+
         try:
             gv = (
                 self.ui.gvSignal
@@ -501,6 +536,8 @@ class SignalFrame(QFrame):
                 else self.ui.gvSpectrogram
             )
             yscale = self.ui.sliderYScale.value()
+            if self.y_autoscale is not None:
+                yscale = self.y_autoscale[0]
             current_factor = gv.sceneRect().height() / gv.view_rect().height()
             gv.scale(1, yscale / current_factor)
             x, w = gv.view_rect().x(), gv.view_rect().width()
@@ -509,6 +546,179 @@ class SignalFrame(QFrame):
                 gv.scene().redraw_legend()
         except ZeroDivisionError:
             pass
+
+    @property
+    def __current_y_scale_view(self) -> int:
+        """
+        Analog (0) and I/Q view (3) show the same samples in the same value range,
+        so they share their Y-Scale. The other signal views have an own one.
+        """
+        signal_view = self.ui.cbSignalView.currentIndex()
+        return 0 if signal_view == 3 else signal_view
+
+    def __set_y_scale_slider_silently(self, value: int):
+        self.ui.sliderYScale.blockSignals(True)
+        self.ui.sliderYScale.setValue(value)
+        self.ui.sliderYScale.blockSignals(False)
+
+    def __set_y_autoscale(self, y_autoscale):
+        """
+        :param y_autoscale: (Y-Scale, vertical center of the view in scene coordinates)
+                            or None to go back to the slider value and default center
+        """
+        if y_autoscale != self.y_autoscale:
+            # The view is about to be moved vertically, while a selection is only
+            # as high as the view was when it was made: let it cover the whole
+            # scene, like a selection that was made with a Y-Scale of 1
+            scene_rect = self.ui.gvSignal.sceneRect()
+            self.ui.gvSignal.selection_area.setY(scene_rect.y())
+            self.ui.gvSignal.selection_area.height = scene_rect.height()
+
+        self.y_autoscale = y_autoscale
+        if y_autoscale is None:
+            self.ui.gvSignal.autoscale_y_center = None
+            self.ui.sliderYScale.setToolTip("")
+        else:
+            # The slider can only show the nearest value it supports,
+            # so tell the Y-Scale that is really in use
+            y_scale, self.ui.gvSignal.autoscale_y_center = y_autoscale
+            self.ui.sliderYScale.setToolTip(
+                self.tr(
+                    "Y-Scale {0:.2f} was set by Autoscale Y. "
+                    "It applies until the slider is moved."
+                ).format(y_scale)
+            )
+
+    def __switch_y_scale_to_signal_view(self):
+        """
+        The Y-Scale is kept separately for the signal views (Analog and I/Q view,
+        Demodulated, Spectrogram), because their value ranges differ: Remember the
+        Y-Scale of the view that was left and restore the one of the current view.
+        A view that is shown for the first time starts with the current value of
+        the slider. Applying the Y-Scale to the view is left to the caller.
+        """
+        self.y_scales[self.y_scale_view] = (
+            self.ui.sliderYScale.value(),
+            self.y_autoscale,
+        )
+        self.y_scale_view = self.__current_y_scale_view
+        value, y_autoscale = self.y_scales.get(
+            self.y_scale_view, (self.ui.sliderYScale.value(), None)
+        )
+        self.__set_y_scale_slider_silently(value)
+        self.__set_y_autoscale(y_autoscale)
+
+    def __value_range_in_view(self):
+        """
+        :return: smallest and largest sample of the current signal view (not the
+                 spectrogram) that is in view, (inf, -inf) if there is none
+        """
+        view_rect = self.ui.gvSignal.view_rect()
+        start = max(0, int(view_rect.left()))
+        end = max(0, math.ceil(view_rect.right()))
+
+        plot_data = self.scene_manager.plot_data
+        if not isinstance(plot_data, list):
+            plot_data = [plot_data]  # I/Q view has a list of two graphs
+
+        # Noise is no sample of the signal: demodulating FSK and PSK marks it with
+        # a value below all others. The modulation type of the scene manager is
+        # not reliable here, e.g. it is not updated when a change of it is undone
+        skip_noise = (
+            self.ui.gvSignal.scene_type == 1
+            and not self.signal.already_demodulated
+            and self.signal.modulation_type in ("FSK", "PSK")
+        )
+
+        minimum, maximum = math.inf, -math.inf
+        for values in plot_data:
+            values = values[start:end]
+            if len(values) == 0:
+                continue
+
+            value_max = float(np.max(values))
+            if not skip_noise:
+                value_min = float(np.min(values))
+            elif value_max > self.DEMOD_NOISE_FSK_PSK:
+                # Reduce with a mask instead of copying the samples without noise
+                value_min = float(
+                    np.min(
+                        values,
+                        where=values > self.DEMOD_NOISE_FSK_PSK,
+                        initial=value_max,
+                    )
+                )
+            else:
+                continue  # nothing but noise
+
+            minimum, maximum = min(minimum, value_min), max(maximum, value_max)
+
+        return minimum, maximum
+
+    @pyqtSlot()
+    def autoscale_y(self):
+        """
+        Fit the signal view vertically to the samples that are currently in view.
+        This is only triggered manually.
+
+        Afterwards the value range of these samples takes 90% of the view height
+        and has the same distance to the upper and the lower edge of the view. The
+        line the view is centered on by default (zero or the center in demodulated
+        view) counts as part of this range, so it always stays in view. A signal
+        that is symmetric to this line (bipolar) is therefore just scaled like with
+        the Y-Scale slider. For any other signal the view is moved vertically as
+        well, e.g. for demodulated ASK, which has no negative values (unipolar).
+
+        The resulting Y-Scale is continuous, i.e. neither bound to the steps nor to
+        the maximum of the Y-Scale slider. It can not get smaller than the minimum
+        of the slider though, which shows the whole value range of the data type:
+        larger samples, as float signals can have them, stay cut off.
+        Y-Scale and vertical position apply to the current signal view until the
+        slider is moved or, in demodulated view, the modulation type is changed.
+        """
+        if self.signal is None or self.spectrogram_is_active:
+            return
+
+        self.setCursor(Qt.CursorShape.WaitCursor)
+        try:
+            minimum, maximum = self.__value_range_in_view()
+        finally:
+            self.unsetCursor()
+
+        gv = self.ui.gvSignal
+        # The line the view is centered on by default, see y_center of the view
+        reference = self.signal.center if gv.scene_type == 1 else 0
+        minimum, maximum = min(minimum, reference), max(maximum, reference)
+        value_range = maximum - minimum
+        if not 0 < value_range < math.inf:
+            # No samples in view or all of them on this line (e.g. muted)
+            return
+
+        # Y-Scale s shows 1/s of the scene height, see on_slider_y_scale_value_changed
+        y_scale = util.clip(
+            0.9 * gv.sceneRect().height() / value_range,
+            self.ui.sliderYScale.minimum(),
+            self.MAX_Y_AUTOSCALE_FACTOR,
+        )
+        # Samples are drawn at -value in the scene
+        self.__set_y_autoscale((float(y_scale), -(minimum + maximum) / 2))
+        self.__set_y_scale_slider_silently(round(y_scale))
+        self.on_slider_y_scale_value_changed()
+
+    @pyqtSlot()
+    def on_signal_modulation_type_changed(self):
+        """
+        The demodulated view shows other data in another value range now, so an
+        autoscale of it does not fit anymore: go back to the value of the slider
+        """
+        demodulated_view = 1
+        if self.y_scale_view != demodulated_view:
+            if demodulated_view in self.y_scales:
+                slider_value, _ = self.y_scales[demodulated_view]
+                self.y_scales[demodulated_view] = (slider_value, None)
+        elif self.y_autoscale is not None:
+            self.__set_y_autoscale(None)
+            self.on_slider_y_scale_value_changed()
 
     @pyqtSlot()
     def on_slider_fft_window_size_value_changed(self):
@@ -974,15 +1184,18 @@ class SignalFrame(QFrame):
     def on_cb_signal_view_index_changed(self):
         self.setCursor(Qt.CursorShape.WaitCursor)
 
+        self.__switch_y_scale_to_signal_view()
         self.__set_spectrogram_adjust_widgets_visibility()
 
         if self.ui.cbSignalView.currentText().lower() == "spectrogram":
             self.ui.stackedWidget.setCurrentWidget(self.ui.pageSpectrogram)
+            self.ui.gvSignal.autoscale_y_action.setEnabled(False)
             self.draw_spectrogram(show_full_scene=True)
             self.__set_selected_bandwidth()
             self.ui.labelRSSI.hide()
         else:
             self.ui.stackedWidget.setCurrentWidget(self.ui.pageSignal)
+            self.ui.gvSignal.autoscale_y_action.setEnabled(True)
             self.ui.gvSignal.scene_type = self.ui.cbSignalView.currentIndex()
             self.scene_manager.mod_type = self.signal.modulation_type
             self.ui.gvSignal.redraw_view(reinitialize=True)

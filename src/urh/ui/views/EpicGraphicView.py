@@ -2,6 +2,7 @@ import math
 
 from PyQt6.QtCore import Qt, QPoint, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QIcon, QKeySequence, QAction
+from PyQt6.QtWidgets import QMenu
 
 from urh import settings
 from urh.ui.views.EditableGraphicView import EditableGraphicView
@@ -13,6 +14,7 @@ class EpicGraphicView(EditableGraphicView):
     """
 
     save_clicked = pyqtSignal()
+    autoscale_y_clicked = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -22,6 +24,9 @@ class EpicGraphicView(EditableGraphicView):
         self.participants_assign_enabled = True
         self.cache_qad = True
         self.y_sep = 0
+        # Vertical center of the view in scene coordinates as long as a Y autoscale
+        # of the signal frame applies, None for the default center
+        self.autoscale_y_center = None
 
         self.save_action = QAction(self.tr("Save"), self)  # type: QAction
         self.save_action.setIcon(QIcon.fromTheme("document-save"))
@@ -31,6 +36,15 @@ class EpicGraphicView(EditableGraphicView):
             Qt.ShortcutContext.WidgetWithChildrenShortcut
         )
         self.addAction(self.save_action)
+
+        self.autoscale_y_action = QAction(self.tr("Autoscale Y"), self)
+        self.autoscale_y_action.triggered.connect(self.on_autoscale_y_action_triggered)
+
+    @property
+    def y_center(self):
+        if self.autoscale_y_center is not None:
+            return self.autoscale_y_center
+        return super().y_center
 
     @property
     def sample_rate(self):
@@ -58,6 +72,11 @@ class EpicGraphicView(EditableGraphicView):
             return False
         padding = settings.SEPARATION_PADDING * self.view_rect().height()
         return self.y_sep - padding <= pos.y() <= self.y_sep + padding
+
+    def _add_zoom_actions_to_menu(self, menu: QMenu):
+        super()._add_zoom_actions_to_menu(menu)
+        # Belongs to the zoom actions, so put it before the separator that ends them
+        menu.insertAction(menu.actions()[-1], self.autoscale_y_action)
 
     def _get_sub_path_ranges_and_colors(self, start: float, end: float):
         sub_path_ranges = []
@@ -112,3 +131,7 @@ class EpicGraphicView(EditableGraphicView):
     @pyqtSlot()
     def on_save_action_triggered(self):
         self.save_clicked.emit()
+
+    @pyqtSlot()
+    def on_autoscale_y_action_triggered(self):
+        self.autoscale_y_clicked.emit()

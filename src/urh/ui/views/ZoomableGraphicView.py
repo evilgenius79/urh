@@ -69,8 +69,8 @@ class ZoomableGraphicView(SelectableGraphicView):
     @property
     def y_center(self):
         try:
-            if self.scene_type == 0:
-                # Normal scene
+            if self.scene_type != 1:
+                # Normal scene, only the demodulated view has a center
                 return 0
             else:
                 return -self.signal.center
