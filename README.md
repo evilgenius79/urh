@@ -60,6 +60,8 @@ pipx install urh
 ``` 
 This is the recommended way to install URH on Linux because it comes with __all native extensions__ precompiled.
 
+__Note__: Precompiled packages are only available for x86_64. On other architectures such as ARM (e.g. Raspberry Pi) URH gets built from source during installation, which has the same requirements as [running from source](#running-from-source-os-agnostic).
+
 In order to access your SDR as non-root user, install the according __udev rules__. You can find them [in the wiki](https://github.com/jopohl/urh/wiki/SDR-udev-rules).
 
 #### Install via Package Manager
@@ -82,12 +84,17 @@ brew install urh
 ```
 
 ### Running from source (OS-agnostic)
+The C++ extensions of URH get built on your machine when you run or install it from source. Therefore, you need a C++ compiler and the Python headers, e.g. ```build-essential``` and ```python3-dev``` on Debian based systems, as well as the ```-dev``` package(s) of your SDR(s) for native support.
+If pip refuses to install packages for your system Python (```externally-managed-environment```, e.g. on Debian or Raspberry Pi OS), create and activate a [virtual environment](https://docs.python.org/3/library/venv.html) first.
+
 #### Without installation
 
 To execute the Universal Radio Hacker without installation, just run:
 ```commandline
 git clone https://github.com/jopohl/urh/
-cd urh/src/urh
+cd urh
+python3 -m pip install -r data/requirements.txt
+cd src/urh
 PYTHONPATH=.. ./main.py
 ```
 
@@ -95,12 +102,11 @@ Note, before first usage the C++ extensions will be built.
 
 #### Installing from source
 
-To install URH from source you need to have ```python-setuptools``` installed. You can get them with ```python3 -m pip install setuptools```. 
-Once the setuptools are installed execute: 
+To install URH from source including its dependencies execute: 
 ```commandline
 git clone https://github.com/jopohl/urh/
 cd urh
-python setup.py install
+python3 -m pip install .
 ```
 
 And start the application by typing ```urh``` in a terminal.

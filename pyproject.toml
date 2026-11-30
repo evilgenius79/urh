@@ -1,0 +1,5 @@
+[build-system]
+# setup.py needs Cython to translate the extensions and numpy for the
+# "cimport numpy" statements and C headers the extensions are built against.
+requires = ["setuptools>=40.8.0", "cython", "numpy<3.0"]
+build-backend = "setuptools.build_meta"

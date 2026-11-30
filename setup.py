@@ -16,6 +16,9 @@ except ImportError:
     print("Try installing them with pip install setuptools")
     sys.exit(1)
 
+# PEP 517 build frontends (pip, build) do not put the project directory on sys.path
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
 from src.urh.dev.native import ExtensionHelper
 from src.urh.dev.native.ExtensionHelper import COMPILER_DIRECTIVES
 import src.urh.version as version
@@ -46,6 +49,17 @@ except ImportError:
     print(
         "You need Cython to build URH's extensions!\n"
         "You can get it e.g. with python3 -m pip install cython.",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+
+try:
+    # Cython needs numpy's .pxd files for the "cimport numpy" in URH's extensions
+    import numpy
+except ImportError:
+    print(
+        "You need numpy to build URH's extensions!\n"
+        "You can get it e.g. with python3 -m pip install numpy.",
         file=sys.stderr,
     )
     sys.exit(1)
@@ -165,7 +179,6 @@ setup(
     license="GNU General Public License (GPL)",
     download_url="https://github.com/jopohl/urh/tarball/v" + str(version.VERSION),
     install_requires=install_requires,
-    setup_requires=["numpy<3.0"],
     python_requires=">=3.9",
     packages=get_packages(),
     ext_modules=get_extensions(),
