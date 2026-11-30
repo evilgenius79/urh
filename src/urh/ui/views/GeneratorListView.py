@@ -63,7 +63,8 @@ class GeneratorListView(QListView):
     @pyqtSlot()
     def on_delete_action_triggered(self):
         index = self.indexAt(self.context_menu_pos)
-        self.model().delete_label_at(index.row())
+        if index.isValid():
+            self.model().delete_label_at(index.row())
 
     @pyqtSlot()
     def on_edit_action_triggered(self):

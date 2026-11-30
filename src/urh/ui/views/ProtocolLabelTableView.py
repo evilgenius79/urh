@@ -59,7 +59,7 @@ class ProtocolLabelTableView(QTableView):
         self.create_context_menu().exec(self.mapToGlobal(event.pos()))
 
     def delete_selected_rows(self):
-        for row in sorted(self.selected_rows, reverse=True):
+        for row in sorted(set(self.selected_rows), reverse=True):
             self.model().remove_label_at(row)
 
     def on_set_value_type_action_triggered(self):

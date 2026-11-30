@@ -100,9 +100,9 @@ class LabelValueTableView(QTableView):
         return super().model()
 
     def delete_rows(self):
-        min_row, max_row = self.selected_min_max_row
-        if min_row > -1:
-            self.model().delete_labels_at(min_row, max_row)
+        rows = {index.row() for index in self.selectionModel().selectedIndexes()}
+        for row in sorted(rows, reverse=True):
+            self.model().delete_label_at(row)
 
     @pyqtSlot()
     def on_edit_label_action_triggered(self):

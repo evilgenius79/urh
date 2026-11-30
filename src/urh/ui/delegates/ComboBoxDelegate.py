@@ -94,11 +94,16 @@ class ComboBoxDelegate(QStyledItemDelegate):
     def setEditorData(self, editor: QWidget, index: QModelIndex):
         editor.blockSignals(True)
         item = index.model().data(index)
-        try:
-            indx = self.items.index(item) if item in self.items else int(item)
-            editor.setCurrentIndex(indx)
-        except ValueError:
-            pass
+        if item in self.items:
+            editor.setCurrentIndex(self.items.index(item))
+        elif self.is_editable:
+            # Custom text that is not part of the items, e.g. an own label name
+            editor.setEditText("" if item is None else str(item))
+        else:
+            try:
+                editor.setCurrentIndex(int(item))
+            except (ValueError, TypeError):
+                pass
         editor.blockSignals(False)
 
     def setModelData(

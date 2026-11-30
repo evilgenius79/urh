@@ -106,6 +106,9 @@ class PLabelTableModel(QAbstractTableModel):
         lbl = self.__get_label_at(i)
 
         if j == 0:
+            if value == lbl.name:
+                # e.g. the editor was closed without a change: keep the field type
+                return True
             lbl.name = value
             type_before = type(lbl)
             self.message_type.change_field_type_of_label(

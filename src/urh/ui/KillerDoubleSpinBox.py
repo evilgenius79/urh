@@ -59,15 +59,22 @@ class KillerDoubleSpinBox(QDoubleSpinBox):
 
         return result + suffix
 
+    def __to_double(self, text: str) -> float:
+        value, ok = self.locale().toDouble(text)
+        if not ok:
+            # validate() accepts both decimal separators
+            value, ok = QLocale.c().toDouble(text.replace(",", "."))
+        return value
+
     def valueFromText(self, text: str):
         if text.endswith("G") or text.endswith("g"):
-            return QLocale().toDouble(text[:-1])[0] * 10**9
+            return self.__to_double(text[:-1]) * 10**9
         elif text.endswith("M") or text.endswith("m"):
-            return QLocale().toDouble(text[:-1])[0] * 10**6
+            return self.__to_double(text[:-1]) * 10**6
         elif text.endswith("K") or text.endswith("k"):
-            return QLocale().toDouble(text[:-1])[0] * 10**3
+            return self.__to_double(text[:-1]) * 10**3
         else:
-            return QLocale().toDouble(text.rstrip(self.suffix()))[0]
+            return self.__to_double(text.rstrip(self.suffix()))
 
     def validate(self, inpt: str, pos: int):
         if self.suffix().upper() in ("", "K", "M", "G"):

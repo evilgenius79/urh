@@ -33,7 +33,11 @@ class ZoomAndDropableGraphicView(ZoomableGraphicView):
         signal = None
         proto_analyzer = None
         for index in indexes:
-            row, column, parent = map(int, index.split(","))
+            try:
+                row, column, parent = map(int, index.split(","))
+            except ValueError:
+                # Not dragged from the protocol tree, e.g. text of another application
+                return
             if parent == -1:
                 parent = self.signal_tree_root
             else:

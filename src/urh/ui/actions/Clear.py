@@ -17,4 +17,4 @@ class Clear(QUndoCommand):
         self.proto_analyzer_container.clear()
 
     def undo(self):
-        self.proto_analyzer_container.messages = self.orig_messages
+        self.proto_analyzer_container.messages = self.orig_messages[:]

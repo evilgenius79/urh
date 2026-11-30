@@ -171,8 +171,13 @@ class ParticipantTableModel(QAbstractTableModel):
                 [rng.bottom() for rng in selection]
             )
 
-        del self.participants[start : end + 1]
-        num_removed = (end + 1) - start
+        if selection.isEmpty():
+            rows = [start]
+        else:
+            rows = sorted({i.row() for i in selection.indexes()})
+        for row in reversed(rows):
+            del self.participants[row]
+        num_removed = len(rows)
         for participant in self.participants:
             if participant.relative_rssi > len(self.participants) - 1:
                 participant.relative_rssi -= num_removed

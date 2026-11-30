@@ -117,7 +117,7 @@ class GeneratorTableView(TableView):
         rect = self.visualRect(index)
         drop_indicator_position = self.position(event.position(), rect)
         if row == -1:
-            row = self.model().row_count - 1
+            row = self.model().row_count
         elif (
             drop_indicator_position == self.DropIndicatorPosition.BelowItem
             or drop_indicator_position == self.DropIndicatorPosition.OnItem

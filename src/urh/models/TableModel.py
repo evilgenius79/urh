@@ -378,6 +378,7 @@ class TableModel(QAbstractTableModel):
         elif (
             self.proto_view == 2
             and len(value) == 1
+            and ord(value) < 256  # a char of the ASCII view is one byte
             and self.__pad_until_index(i, (j + 1) * 8)
         ):
             converted_j = self.protocol.convert_index(

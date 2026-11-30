@@ -74,11 +74,11 @@ class MessageTypeTableView(QTableView):
         self.create_context_menu().exec(self.mapToGlobal(event.pos()))
 
     def delete_rows(self):
-        min_row, max_row = self.selection_range()
-        if min_row > -1:
-            # prevent default message type from being deleted
-            min_row = max(1, min_row)
-            self.model().delete_message_types_at(min_row, max_row)
+        # Only delete the selected rows, not the ones in between. The default
+        # message type (first row) can not be deleted.
+        rows = {index.row() for index in self.selectionModel().selectedIndexes()}
+        for row in sorted((row for row in rows if row >= 1), reverse=True):
+            self.model().delete_message_type_at(row)
 
     @pyqtSlot()
     def on_show_all_action_triggered(self):

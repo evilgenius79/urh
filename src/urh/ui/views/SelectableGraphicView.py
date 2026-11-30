@@ -104,7 +104,7 @@ class SelectableGraphicView(QGraphicsView):
             else:
                 self.setCursor(Qt.CursorShape.OpenHandCursor)
 
-        super().keyPressEvent(event)
+        super().keyReleaseEvent(event)
 
     def mousePressEvent(self, event: QMouseEvent):
         if self.scene() is None:

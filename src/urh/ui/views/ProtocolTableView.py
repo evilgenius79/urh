@@ -270,8 +270,10 @@ class ProtocolTableView(TableView):
             return
 
         if self.context_menu_pos is None:
-            max_row = numpy.max([index.row() for index in self.selectedIndexes()])
-            self.model().refindex = max_row
+            rows = [index.row() for index in self.selectedIndexes()]
+            if len(rows) == 0:
+                return
+            self.model().refindex = max(rows)
         else:
             self.model().refindex = self.rowAt(self.context_menu_pos.y())
 

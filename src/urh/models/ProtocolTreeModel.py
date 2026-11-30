@@ -211,7 +211,11 @@ class ProtocolTreeModel(QAbstractItemModel):
         contains_files = False
 
         for index in indexes:
-            row, column, parent = map(int, index.split(","))
+            try:
+                row, column, parent = map(int, index.split(","))
+            except ValueError:
+                # Not dragged from a protocol tree, e.g. text of another application
+                return False
             if parent == -1:
                 parent = self.rootItem
             else:

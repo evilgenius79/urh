@@ -46,7 +46,7 @@ class ChangeSignalParameter(QUndoCommand):
         )
 
         self.protocol = protocol
-        self.orig_messages = copy.deepcopy(self.protocol.messages)
+        self.orig_messages = copy.copy(self.protocol.messages)
 
     def redo(self):
         msg_data = [
