@@ -297,7 +297,8 @@ class IQArray(object):
 
     def save_compressed(self, filename):
         with tarfile.open(filename, "w:bz2") as tar_write:
-            tmp_name = tempfile.mkstemp()[1]
+            fd, tmp_name = tempfile.mkstemp()
+            os.close(fd)  # only the name is needed, the file is written by tofile
             self.tofile(tmp_name)
             tar_write.add(tmp_name)
         os.remove(tmp_name)

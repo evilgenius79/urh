@@ -9,6 +9,7 @@ from unittest import mock
 import numpy as np
 from PyQt6.QtCore import QDir
 
+from urh.signalprocessing.IQArray import IQArray
 from urh.signalprocessing.Signal import Signal
 
 
@@ -58,6 +59,41 @@ class TestCompressedComplex(unittest.TestCase):
 
         # ... and nothing is left behind
         self.assertEqual(os.listdir(self.temp_dir), [])
+
+    def test_save_and_load(self):
+        data = np.array([0.5, -0.5, 0.25, -0.25, 1, -1], dtype=np.float32)
+        filename = os.path.join(self.base, "signal.coco")
+        IQArray(data).save_compressed(filename)
+
+        signal = Signal(filename, "test")
+        self.assertEqual(signal.iq_array.dtype, np.float32)
+        self.assertEqual(signal.num_samples, 3)
+        self.assertTrue(np.array_equal(signal.iq_array.data.flatten(), data))
+        self.__assert_only_signal_was_loaded()
+
+    def test_save_closes_temporary_file(self):
+        """
+        The samples are written to a temporary file before they are added to the
+        archive. This file has to be closed, otherwise every save costs a file
+        descriptor (and an open file can not be removed on Windows).
+        """
+        temporary_files = []
+        mkstemp = tempfile.mkstemp
+
+        def record_mkstemp(*args, **kwargs):
+            fd, name = mkstemp(*args, **kwargs)
+            temporary_files.append((fd, name))
+            return fd, name
+
+        filename = os.path.join(self.base, "signal.coco")
+        with mock.patch.object(tempfile, "mkstemp", record_mkstemp):
+            IQArray(np.zeros(4, dtype=np.float32)).save_compressed(filename)
+
+        self.assertEqual(len(temporary_files), 1)
+        fd, name = temporary_files[0]
+        self.assertFalse(os.path.exists(name))
+        with self.assertRaises(OSError):
+            os.fstat(fd)  # raises if the file descriptor is closed
 
     def test_data_type_from_member_name(self):
         data = np.array([-128, 0, 0, 127], dtype=np.int8)
