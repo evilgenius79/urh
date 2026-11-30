@@ -1,3 +1,5 @@
+from collections import deque
+
 from PyQt6.QtCore import QTimer, pyqtSlot
 from PyQt6.QtGui import QWheelEvent, QIcon, QPixmap, QResizeEvent
 from PyQt6.QtWidgets import QGraphicsScene
@@ -9,6 +11,9 @@ from urh.ui.painting.FFTSceneManager import FFTSceneManager
 
 
 class SpectrumDialogController(SendRecvDialog):
+    # Number of lines the waterfall keeps (256 MiB of pixmaps), older lines get discarded
+    MAX_SPECTROGRAM_LINES = 64 * Spectrogram.DEFAULT_FFT_WINDOW_SIZE
+
     def __init__(self, project_manager, parent=None, testing_mode=False):
         super().__init__(
             project_manager, is_tx=False, parent=parent, testing_mode=testing_mode
@@ -49,6 +54,7 @@ class SpectrumDialogController(SendRecvDialog):
 
     def __clear_spectrogram(self):
         self.ui.graphicsViewSpectrogram.scene().clear()
+        self.spectrogram_items = deque()  # (pixmap item, y position of its end)
         window_size = Spectrogram.DEFAULT_FFT_WINDOW_SIZE
         self.ui.graphicsViewSpectrogram.scene().setSceneRect(
             0, 0, window_size, 20 * window_size
@@ -67,9 +73,20 @@ class SpectrumDialogController(SendRecvDialog):
         pixmap_item = scene.addPixmap(pixmap)
         pixmap_item.moveBy(0, self.spectrogram_y_pos)
         self.spectrogram_y_pos += pixmap.height()
-        if self.spectrogram_y_pos >= scene.sceneRect().height():
+        self.spectrogram_items.append((pixmap_item, self.spectrogram_y_pos))
+
+        # Only keep the newest lines. Without a limit every update adds another pixmap
+        # and the memory usage grows for as long as the spectrum analyzer is running.
+        y_min = max(0, self.spectrogram_y_pos - self.MAX_SPECTROGRAM_LINES)
+        while len(self.spectrogram_items) > 1 and self.spectrogram_items[0][1] <= y_min:
+            scene.removeItem(self.spectrogram_items.popleft()[0])
+
+        if self.spectrogram_y_pos >= scene.sceneRect().bottom():
             scene.setSceneRect(
-                0, 0, Spectrogram.DEFAULT_FFT_WINDOW_SIZE, self.spectrogram_y_pos
+                0,
+                y_min,
+                Spectrogram.DEFAULT_FFT_WINDOW_SIZE,
+                self.spectrogram_y_pos - y_min,
             )
             self.ui.graphicsViewSpectrogram.ensureVisible(pixmap_item)
 
@@ -80,6 +97,7 @@ class SpectrumDialogController(SendRecvDialog):
             and self.ui.graphicsViewSpectrogram.scene() is not None
         ):
             self.ui.graphicsViewSpectrogram.scene().clear()
+            self.spectrogram_items.clear()
             self.ui.graphicsViewSpectrogram.scene().setParent(None)
             self.ui.graphicsViewSpectrogram.setScene(None)
 

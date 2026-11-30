@@ -251,6 +251,47 @@ class TestSendRecvDialog(QtTestCase):
 
         spectrum_dialog.close()
 
+    def test_spectrum_waterfall_is_limited(self):
+        # The waterfall must not keep every line it has ever drawn, otherwise the
+        # spectrum analyzer eats up the memory: https://github.com/jopohl/urh/issues/1122
+        spectrum_dialog = self.__get_spectrum_dialog()
+        spectrum_dialog.device.set_server_port(util.get_free_port())
+        spectrum_dialog.ui.btnStart.click()
+        spectrum_dialog.timer.stop()  # update manually for a defined number of updates
+        # pretend that samples were received
+        spectrum_dialog.device.data[:3] = 1
+        spectrum_dialog.device.current_index = 3
+
+        view = spectrum_dialog.ui.graphicsViewSpectrogram
+        spectrum_dialog.update_view()
+        self.assertEqual(len(view.items()), 1)
+        lines_per_update = view.items()[0].pixmap().height()
+        self.assertGreater(lines_per_update, 0)
+
+        max_lines = 3 * lines_per_update
+        spectrum_dialog.MAX_SPECTROGRAM_LINES = max_lines
+        # draw more lines than the scene initially has
+        num_updates = int(view.sceneRect().height() / lines_per_update) + 3
+        for _ in range(num_updates):
+            spectrum_dialog.update_view()
+
+        y_pos = (num_updates + 1) * lines_per_update
+        self.assertEqual(spectrum_dialog.spectrogram_y_pos, y_pos)
+        self.assertEqual(len(view.items()), 3)
+        self.assertEqual(
+            sorted(item.y() for item in view.items()),
+            [y_pos - i * lines_per_update for i in (3, 2, 1)],
+        )
+        self.assertEqual(view.sceneRect().top(), y_pos - max_lines)
+        self.assertEqual(view.sceneRect().bottom(), y_pos)
+
+        spectrum_dialog.ui.btnStop.click()
+        spectrum_dialog.ui.btnClear.click()
+        self.assertEqual(len(view.items()), 0)
+        self.assertEqual(view.sceneRect().top(), 0)
+
+        spectrum_dialog.close()
+
     def test_send(self):
         port = util.get_free_port()
         receive_dialog = self.__get_recv_dialog()
