@@ -1,7 +1,9 @@
 import math
 import os
 import re
+import shutil
 import tarfile
+import tempfile
 import wave
 
 import numpy as np
@@ -230,12 +232,27 @@ class Signal(QObject):
         self.sample_rate = 1e6
 
     def __load_compressed_complex(self, filename: str):
-        obj = tarfile.open(filename, "r")
-        members = obj.getmembers()
-        obj.extract(members[0], QDir.tempPath())
-        extracted_filename = os.path.join(QDir.tempPath(), obj.getnames()[0])
-        self.__load_complex_file(extracted_filename)
-        os.remove(extracted_filename)
+        with tarfile.open(filename, "r") as obj:
+            member = obj.getmembers()[0]
+            if not member.isfile():
+                raise ValueError("{} does not contain a signal".format(filename))
+
+            # The file may have been made by somebody else, so the name of its member
+            # must not decide which file gets written (and removed afterwards).
+            # Only a plain extension is kept, as it tells the type of the samples.
+            suffix = os.path.splitext(member.name)[1]
+            if not (suffix.isascii() and suffix[1:].isalnum() and len(suffix) <= 16):
+                suffix = ""
+
+            fd, extracted_filename = tempfile.mkstemp(
+                suffix=suffix, dir=QDir.tempPath()
+            )
+            try:
+                with os.fdopen(fd, "wb") as extracted_file:
+                    shutil.copyfileobj(obj.extractfile(member), extracted_file)
+                self.__load_complex_file(extracted_filename)
+            finally:
+                os.remove(extracted_filename)
 
     def __load_sigmf_file(self, filename: str):
         data, sample_rate, self.frequency = SigMF.read(filename)
