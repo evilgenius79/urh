@@ -23,6 +23,9 @@ class ProtocolTableModel(TableModel):
         self.protocol = proto_analyzer
         self.active_group_ids = [0]
 
+        # Depends on the palette of the view, so it is set by ProtocolTableView
+        self.diff_color = settings.DIFFERENCE_CELL_COLOR
+
     @property
     def diff_columns(self) -> defaultdict(set):
         return self._diffs
@@ -40,11 +43,18 @@ class ProtocolTableModel(TableModel):
 
     def refresh_fonts(self):
         self.bold_fonts.clear()
+        self.underlined_cells.clear()
         self.text_colors.clear()
+
+        # Do not rely on color alone, so differences are also visible for
+        # color blind users and in selected cells (jopohl/urh#1172)
+        diff_color = self.diff_color
         for i in self._diffs.keys():
             for j in self._diffs[i]:
-                self.bold_fonts[i, j] = True
-                self.text_colors[i, j] = settings.DIFFERENCE_CELL_COLOR
+                cell = (i, j)
+                self.bold_fonts[cell] = True
+                self.underlined_cells.add(cell)
+                self.text_colors[cell] = diff_color
 
         if self._refindex >= 0:
             for j in range(self.col_count):

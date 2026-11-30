@@ -6,11 +6,12 @@ from unittest import mock
 
 from PyQt6.QtCore import QPoint, Qt, QModelIndex
 from PyQt6.QtCore import QTimer
-from PyQt6.QtGui import QContextMenuEvent
+from PyQt6.QtGui import QContextMenuEvent, QColor, QPalette
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QMenu
 
 from tests.QtTestCase import QtTestCase
+from urh import settings
 from urh.controller.CompareFrameController import CompareFrameController
 from urh.controller.MainController import MainController
 from urh.signalprocessing.FieldType import FieldType
@@ -216,6 +217,127 @@ class TestAnalysisTabGUI(QtTestCase):
 
         self.assertEqual(self.cfc.protocol_model.refindex, 0)
         self.assertEqual(self.cfc.protocol_model.proto_view, 2)
+
+    def test_diff_marking(self):
+        # Differences must not be marked by color alone,
+        # see https://github.com/jopohl/urh/issues/1172
+        model = self.cfc.protocol_model
+        self.__set_table_palette(base=QColor("white"), text=QColor("black"))
+
+        self.cfc.ui.cbShowDiffs.click()
+        self.assertEqual(model.refindex, 0)
+
+        for view in range(3):
+            self.cfc.ui.cbProtoView.setCurrentIndex(view)
+            self.assertEqual(model.proto_view, view)
+
+            num_diffs, num_equal = 0, 0
+            for i in range(model.row_count):
+                for j in range(model.col_count):
+                    index = model.index(i, j)
+                    font = model.data(index, Qt.ItemDataRole.FontRole)
+                    color = model.data(index, Qt.ItemDataRole.ForegroundRole)
+                    msg = "view {} row {} column {}".format(view, i, j)
+
+                    if i == model.refindex:
+                        self.assertFalse(font.bold(), msg=msg)
+                        self.assertFalse(font.underline(), msg=msg)
+                        self.assertEqual(color, settings.SELECTED_ROW_COLOR, msg=msg)
+                    elif j in model.diff_columns[i]:
+                        num_diffs += 1
+                        self.assertTrue(font.bold(), msg=msg)
+                        self.assertTrue(font.underline(), msg=msg)
+                        self.assertEqual(color, settings.DIFFERENCE_CELL_COLOR, msg=msg)
+                    else:
+                        num_equal += 1
+                        self.assertFalse(font.bold(), msg=msg)
+                        self.assertFalse(font.underline(), msg=msg)
+                        self.assertIsNone(color, msg=msg)
+
+            self.assertGreater(num_diffs, 0, msg=str(view))
+            self.assertGreater(num_equal, 0, msg=str(view))
+            # Asking for the font of a cell must not memorize the cell
+            self.assertEqual(len(model.underlined_cells), num_diffs, msg=str(view))
+
+        self.cfc.ui.cbShowDiffs.click()
+        self.assertEqual(model.refindex, -1)
+        for i in range(model.row_count):
+            for j in range(model.col_count):
+                index = model.index(i, j)
+                font = model.data(index, Qt.ItemDataRole.FontRole)
+                self.assertFalse(font.bold())
+                self.assertFalse(font.underline())
+                self.assertIsNone(model.data(index, Qt.ItemDataRole.ForegroundRole))
+
+    def test_diff_color_follows_table_palette(self):
+        model = self.cfc.protocol_model
+        table = self.cfc.ui.tblViewProtocol
+        self.__set_table_palette(base=QColor("white"), text=QColor("black"))
+
+        self.cfc.ui.cbShowDiffs.click()
+        row = min(i for i, columns in model.diff_columns.items() if len(columns) > 0)
+        column = min(model.diff_columns[row])
+        index = model.index(row, column)
+        self.assertEqual(
+            model.data(index, Qt.ItemDataRole.ForegroundRole),
+            settings.DIFFERENCE_CELL_COLOR,
+        )
+        table.select(row, column, row, column)
+        self.assertEqual(table.selection_range(), (row, row, column, column + 1))
+
+        # Colors of dark theme in urh/main.py
+        self.__set_table_palette(base=QColor(56, 60, 74), text=QColor("white"))
+        self.assertEqual(
+            model.data(index, Qt.ItemDataRole.ForegroundRole),
+            settings.DIFFERENCE_CELL_COLOR_DARK_THEME,
+        )
+        font = model.data(index, Qt.ItemDataRole.FontRole)
+        self.assertTrue(font.bold())
+        self.assertTrue(font.underline())
+
+        # Only the color is refreshed: selection and reference message are kept
+        self.assertEqual(table.selection_range(), (row, row, column, column + 1))
+        self.assertEqual(model.refindex, 0)
+        self.assertEqual(
+            model.data(model.index(0, column), Qt.ItemDataRole.ForegroundRole),
+            settings.SELECTED_ROW_COLOR,
+        )
+
+        model.update()
+        self.assertEqual(
+            model.data(index, Qt.ItemDataRole.ForegroundRole),
+            settings.DIFFERENCE_CELL_COLOR_DARK_THEME,
+        )
+
+        self.__set_table_palette(base=QColor("white"), text=QColor("black"))
+        self.assertEqual(
+            model.data(index, Qt.ItemDataRole.ForegroundRole),
+            settings.DIFFERENCE_CELL_COLOR,
+        )
+
+        # The palette the table is painted with counts, not the application palette
+        original_palette = QApplication.palette()
+        self.addCleanup(QApplication.setPalette, original_palette)
+        palette = QPalette(original_palette)
+        palette.setColor(QPalette.ColorRole.Base, QColor(56, 60, 74))
+        palette.setColor(QPalette.ColorRole.Text, QColor("white"))
+        QApplication.setPalette(palette)
+        QApplication.processEvents()
+        model.update()
+        self.assertEqual(
+            table.palette().color(QPalette.ColorRole.Base), QColor("white")
+        )
+        self.assertEqual(
+            model.data(index, Qt.ItemDataRole.ForegroundRole),
+            settings.DIFFERENCE_CELL_COLOR,
+        )
+
+    def __set_table_palette(self, base: QColor, text: QColor):
+        table = self.cfc.ui.tblViewProtocol
+        palette = table.palette()
+        palette.setColor(QPalette.ColorRole.Base, base)
+        palette.setColor(QPalette.ColorRole.Text, text)
+        table.setPalette(palette)
 
     def test_add_message_type(self):
         self.assertEqual(len(self.cfc.proto_analyzer.message_types), 1)
@@ -532,3 +654,39 @@ class TestAnalysisTabGUI(QtTestCase):
                     break
 
         self.assertTrue(aligned)
+
+
+class TestAnalysisTabDarkTheme(QtTestCase):
+    def setUp(self):
+        # Like the dark theme in urh/main.py:
+        # The palette is set before the main window gets created
+        original_palette = QApplication.palette()
+        self.addCleanup(QApplication.setPalette, original_palette)
+        palette = QPalette(original_palette)
+        palette.setColor(QPalette.ColorRole.Base, QColor(56, 60, 74))
+        palette.setColor(QPalette.ColorRole.Text, QColor("white"))
+        QApplication.setPalette(palette)
+
+        super().setUp()
+        self.form.add_files([self.get_path_for_filename("misaligned.txt")])
+        self.cfc = self.form.compare_frame_controller  # type: CompareFrameController
+
+    def test_diff_marking(self):
+        model = self.cfc.protocol_model
+        self.cfc.ui.cbShowDiffs.click()
+        self.assertEqual(model.refindex, 0)
+
+        num_diffs = 0
+        for i in range(1, model.row_count):
+            for j in model.diff_columns[i]:
+                num_diffs += 1
+                index = model.index(i, j)
+                font = model.data(index, Qt.ItemDataRole.FontRole)
+                self.assertTrue(font.bold())
+                self.assertTrue(font.underline())
+                self.assertEqual(
+                    model.data(index, Qt.ItemDataRole.ForegroundRole),
+                    settings.DIFFERENCE_CELL_COLOR_DARK_THEME,
+                )
+
+        self.assertGreater(num_diffs, 0)

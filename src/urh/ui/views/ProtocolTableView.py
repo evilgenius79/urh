@@ -1,9 +1,17 @@
 import numpy
-from PyQt6.QtCore import QItemSelection, pyqtSlot
+from PyQt6.QtCore import QEvent, QItemSelection, pyqtSlot
 from PyQt6.QtCore import pyqtSignal, Qt
-from PyQt6.QtGui import QKeySequence, QDropEvent, QIcon, QAction, QActionGroup
+from PyQt6.QtGui import (
+    QKeySequence,
+    QDropEvent,
+    QIcon,
+    QAction,
+    QActionGroup,
+    QPalette,
+)
 from PyQt6.QtWidgets import QHeaderView
 
+from urh import settings
 from urh.models.ProtocolTableModel import ProtocolTableModel
 from urh.signalprocessing.MessageType import MessageType
 from urh.signalprocessing.Participant import Participant
@@ -62,6 +70,40 @@ class ProtocolTableView(TableView):
     ):
         self.selection_changed.emit()
         super().selectionChanged(selection_1, selection_2)
+
+    def setModel(self, model: ProtocolTableModel):
+        super().setModel(model)
+        self.refresh_diff_color()
+
+    def changeEvent(self, event: QEvent):
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.PaletteChange:
+            self.refresh_diff_color()
+
+    def refresh_diff_color(self):
+        """
+        Pure red is hard to read on a dark background, so the color of marked
+        differences depends on the palette this table is painted with.
+        """
+        model = self.model()
+        if model is None:
+            return
+
+        palette = self.palette()
+        active = QPalette.ColorGroup.Active
+        is_dark = (
+            palette.color(active, QPalette.ColorRole.Base).lightness()
+            < palette.color(active, QPalette.ColorRole.Text).lightness()
+        )
+        diff_color = (
+            settings.DIFFERENCE_CELL_COLOR_DARK_THEME
+            if is_dark
+            else settings.DIFFERENCE_CELL_COLOR
+        )
+        if diff_color != model.diff_color:
+            model.diff_color = diff_color
+            model.refresh_fonts()
+            self.viewport().update()
 
     def dragMoveEvent(self, event):
         event.accept()

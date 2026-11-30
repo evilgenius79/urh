@@ -43,6 +43,7 @@ class TableModel(QAbstractTableModel):
         self.background_colors = defaultdict(lambda: None)
         self.bold_fonts = defaultdict(lambda: False)
         self.italic_fonts = defaultdict(lambda: False)
+        self.underlined_cells = set()  # type: set[tuple[int, int]]
         self.text_colors = defaultdict(lambda: None)
         self.vertical_header_text = defaultdict(lambda: None)
         self.vertical_header_colors = defaultdict(lambda: None)
@@ -286,6 +287,8 @@ class TableModel(QAbstractTableModel):
             font = QFont()
             font.setBold(self.bold_fonts[i, j])
             font.setItalic(self.italic_fonts[i, j])
+            if (i, j) in self.underlined_cells:
+                font.setUnderline(True)
             return font
 
         elif role == Qt.ItemDataRole.ForegroundRole:

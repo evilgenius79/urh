@@ -70,6 +70,8 @@ SEPARATION_PADDING = 0.05  # percent
 # PROTOCOL TABLE COLORS
 SELECTED_ROW_COLOR = QColor.fromRgb(0, 0, 255)
 DIFFERENCE_CELL_COLOR = QColor.fromRgb(255, 0, 0)
+# Pure red is hard to read on dark backgrounds, especially for color blind users
+DIFFERENCE_CELL_COLOR_DARK_THEME = QColor.fromRgb(255, 176, 176)
 
 PROPERTY_FOUND_COLOR = QColor.fromRgb(0, 124, 0, 100)
 PROPERTY_NOT_FOUND_COLOR = QColor.fromRgb(124, 0, 0, 100)
