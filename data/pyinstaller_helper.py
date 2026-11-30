@@ -15,6 +15,9 @@ HIDDEN_IMPORTS = [
 DATA = [
     ("src/urh/dev/native/lib/shared", "."),
     ("src/urh/plugins", "urh/plugins"),
+    # Scripts for the GNU Radio backend, they are run by the Python interpreter
+    # of GNU Radio (see BackendHandler.get_gr_scripts_path)
+    ("src/urh/dev/gr/scripts", "urh/dev/gr/scripts"),
 ]
 EXCLUDE = ["matplotlib"]
 

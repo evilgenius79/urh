@@ -270,14 +270,43 @@ class BackendHandler(object):
 
         settings.write("gnuradio_is_installed", int(self.gnuradio_is_installed))
 
-    def __device_has_gr_scripts(self, devname: str):
+    # Location of the GNU Radio scripts in the bundle of a frozen application,
+    # see data/pyinstaller_helper.py
+    FROZEN_GR_SCRIPTS_DIR = os.path.join("urh", "dev", "gr", "scripts")
+
+    @staticmethod
+    def get_gr_scripts_path() -> str:
+        """
+        :return: Directory with the scripts (<device>_recv.py, <device>_send.py)
+                 that are run by the Python interpreter of GNU Radio
+        """
         if not hasattr(sys, "frozen"):
-            script_path = os.path.join(self.path, "gr", "scripts")
-        else:
-            script_path = self.path
+            return os.path.join(
+                os.path.dirname(os.path.realpath(__file__)), "gr", "scripts"
+            )
+
+        # Frozen application: The scripts are data files of the bundle. Depending on
+        # the version of PyInstaller these are next to the executable or in an own
+        # directory (sys._MEIPASS).
+        exe_dir = os.path.dirname(os.path.realpath(sys.executable))
+        for base_dir in (getattr(sys, "_MEIPASS", None), exe_dir):
+            if not base_dir:
+                continue
+            for script_dir in (BackendHandler.FROZEN_GR_SCRIPTS_DIR, ""):
+                path = os.path.join(base_dir, script_dir)
+                if os.path.isfile(os.path.join(path, "Initializer.py")):
+                    return path
+
+        return exe_dir
+
+    def __device_has_gr_scripts(self, devname: str):
+        script_path = self.get_gr_scripts_path()
         devname = devname.lower().split(" ")[0]
         has_send_file = False
         has_recv_file = False
+        if not os.path.isdir(script_path):
+            return has_recv_file, has_send_file
+
         for f in os.listdir(script_path):
             if f == "{0}_send.py".format(devname):
                 has_send_file = True
