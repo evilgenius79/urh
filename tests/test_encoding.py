@@ -423,3 +423,48 @@ class TestDecoding(unittest.TestCase):
         self.assertEqual(nrz1, nrz1__)
         self.assertEqual(nrz2, nrz2_)
         self.assertEqual(nrz2, nrz2__)
+
+    def test_substitution_without_valid_pattern(self):
+        for parameter in (":1;", "1:;", ":;", ";", "", "1:0:1;", "a:b;"):
+            e = Encoding(["test", settings.DECODING_SUBSTITUTION, parameter])
+            self.assertEqual(e.src, [], msg=parameter)
+            # Nothing to substitute: must not raise
+            bits = e.str2bit("10110")
+            e.decode(bits)
+            e.encode(bits)
+
+        # Empty patterns are ignored
+        e = Encoding(["test", settings.DECODING_SUBSTITUTION, ":1;10:0;11:1;"])
+        self.assertEqual(e.bit2str(e.decode(e.str2bit("1011"))), "01")
+
+    def test_cut_with_invalid_cutmark(self):
+        e = Encoding(["test", settings.DECODING_CUT, "0;10a"])
+        # The parameters are read when the decoding is applied: default cutmark is used
+        self.assertEqual(e.bit2str(e.decode(e.str2bit("0010101"))), "10101")
+        self.assertEqual(e.bit2str(e.cutmark), "1010")
+
+    def test_data_whitening_overwrite_crc_short_message(self):
+        e = Encoding(["test", settings.DECODING_DATAWHITENING, "0xe9cae9ca;0x21;1"])
+        sync = "11101001110010101110100111001010"
+
+        # The message is too short for a CRC16 after the sync word, so encoding
+        # must neither raise nor write a CRC to wrong positions
+        for data in ("0", "1", "101", "10101010", "101010101010101"):
+            bits = e.str2bit(sync + data)
+            encoded = e.encode(bits)
+            # last bit gets duplicated when encoding
+            self.assertEqual(len(encoded), len(bits) + 1, msg=data)
+            self.assertEqual(e.bit2str(encoded[: len(sync)]), sync, msg=data)
+            self.assertEqual(e.decode(encoded), bits, msg=data)
+        self.assertTrue(e.cc1101_overwrite_crc)
+
+        # Encoding without sync word must not raise
+        for data in ("", "0", "1", "101", "10101010"):
+            e.encode(e.str2bit(data))
+
+        # A message with space for a CRC keeps its data and gets the CRC
+        data = "1010101011001100"
+        bits = e.str2bit(sync + data + "0" * 16)
+        decoded = e.decode(e.encode(bits))
+        self.assertEqual(decoded[:48], bits[:48])
+        self.assertNotEqual(decoded[48:], bits[48:])

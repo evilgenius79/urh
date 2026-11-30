@@ -220,8 +220,10 @@ class DecoderDialog(QDialog):
             # If name is already there, overwrite existing
             for i in range(0, len(self.decodings)):
                 if name == self.decodings[i].name:
-                    self.ui.combobox_decodings.setCurrentIndex(i)
+                    # Create the decoding first: Changing the index of the combo box
+                    # loads the decoding with this name, which discards the new chain
                     self.decodings[i] = self.__create_decoding()
+                    self.ui.combobox_decodings.setCurrentIndex(i)
                     self.set_e()
                     self.ui.saveas.setVisible(False)
                     self.save_to_file()
@@ -598,7 +600,9 @@ class DecoderDialog(QDialog):
                         self.ui.external_decoder.setText("")
                         self.ui.external_encoder.setText("")
                     else:
-                        decstr, encstr = value.split(";")
+                        # Decoder and encoder are separated by the last semicolon,
+                        # like the line edits are joined when they get edited
+                        decstr, _, encstr = value.rpartition(";")
                         self.ui.external_decoder.setText(decstr)
                         self.ui.external_encoder.setText(encstr)
                 else:
@@ -931,7 +935,9 @@ class DecoderDialog(QDialog):
             # check values in cutmark
             cmark = self.ui.cutmark.text()
             if cmark.count("0") + cmark.count("1") < len(cmark):
+                # Only bits are allowed: go on with the last valid value
                 self.ui.cutmark.setText(self.old_cutmark)
+                cmark = self.old_cutmark
             else:
                 self.old_cutmark = cmark
         else:

@@ -1,8 +1,16 @@
 import os
 import tempfile
 
+from unittest import mock
+
 from PyQt6.QtCore import QPoint, QTimer
-from PyQt6.QtWidgets import QApplication, QInputDialog, QMessageBox
+from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import (
+    QApplication,
+    QInputDialog,
+    QMessageBox,
+    QTableWidgetItem,
+)
 
 from tests.QtTestCase import QtTestCase
 from urh import settings
@@ -167,4 +175,106 @@ class TestDecodingGUI(QtTestCase):
 
         self.assertNotEqual(
             self.dialog.ui.combobox_decodings.currentText(), "Test decoding"
+        )
+
+    def __add_function(self, name: str):
+        # Select a function and click "Add to your decoding"
+        ui = self.dialog.ui
+        for list_widget in (ui.basefunctions, ui.additionalfunctions):
+            for i in range(list_widget.count()):
+                if list_widget.item(i).text() == name:
+                    list_widget.setCurrentRow(i)
+                    ui.btnAddtoYourDecoding.click()
+                    return
+        self.fail("Function {} not found".format(name))
+
+    def test_invalid_cutmark(self):
+        ui = self.dialog.ui
+        ui.combobox_decodings.setCurrentIndex(0)
+        self.__add_function(settings.DECODING_CUT)
+        self.assertTrue(ui.cutmark.isEnabled())
+        valid_cutmark = ui.cutmark.text()
+
+        # Only bits are accepted, other characters must not get into the decoding
+        QTest.keyClicks(ui.cutmark, "a")
+        self.assertEqual(ui.cutmark.text(), valid_cutmark)
+        self.assertEqual(
+            list(self.dialog.chainoptions.values()), ["0;" + valid_cutmark]
+        )
+
+        QTest.keyClicks(ui.cutmark, "1")
+        self.assertEqual(ui.cutmark.text(), valid_cutmark + "1")
+        self.assertEqual(
+            list(self.dialog.chainoptions.values()), ["0;" + valid_cutmark + "1"]
+        )
+
+    def test_external_program_with_semicolon(self):
+        ui = self.dialog.ui
+        ui.combobox_decodings.setCurrentIndex(0)
+        self.__add_function(settings.DECODING_EXTERNAL)
+        self.assertTrue(ui.external_decoder.isEnabled())
+
+        command = "decoder --separator=; --verbose"
+        ui.external_decoder.setText(command)
+        ui.external_decoder.textEdited.emit(command)
+        ui.external_encoder.setText("encoder")
+        ui.external_encoder.textEdited.emit("encoder")
+
+        # Select another item and the external program again
+        ui.additionalfunctions.setCurrentRow(0)
+        ui.external_decoder.clear()
+        ui.decoderchain.setCurrentRow(0)
+        self.dialog.set_information(2)
+        self.assertEqual(ui.external_decoder.text(), command)
+        self.assertEqual(ui.external_encoder.text(), "encoder")
+
+    def test_substitution_with_empty_pattern(self):
+        ui = self.dialog.ui
+        ui.combobox_decodings.setCurrentIndex(0)
+        self.__add_function(settings.DECODING_SUBSTITUTION)
+
+        ui.substitution_rows.setValue(2)
+        for row, (source, destination) in enumerate((("", "1"), ("10", ""))):
+            ui.substitution.setItem(row, 0, QTableWidgetItem(source))
+            ui.substitution.setItem(row, 1, QTableWidgetItem(destination))
+        self.dialog.handle_substitution_changed()
+        self.assertEqual(self.dialog.e.src, [])
+
+        ui.substitution.item(0, 0).setText("11")
+        self.dialog.handle_substitution_changed()
+        self.assertEqual(self.dialog.e.src, [Encoding().str2bit("11")])
+        self.assertEqual(self.dialog.e.dst, [Encoding().str2bit("1")])
+
+    def test_save_as_existing_decoding(self):
+        ui = self.dialog.ui
+        names = [decoding.name for decoding in self.dialog.decodings]
+        target = names.index("Manchester II")
+        self.assertNotEqual(target, 0)
+
+        # Build a new chain while another decoding is selected
+        ui.combobox_decodings.setCurrentIndex(0)
+        self.__add_function(settings.DECODING_INVERT)
+        self.__add_function(settings.DECODING_BITORDER)
+        expected_chain = [
+            "Manchester II",
+            settings.DECODING_INVERT,
+            settings.DECODING_BITORDER,
+        ]
+
+        # Do not change the decodings of the user
+        with mock.patch.object(DecoderDialog, "save_to_file") as save_mock:
+            with mock.patch.object(
+                QInputDialog, "getText", return_value=("Manchester II", True)
+            ):
+                self.dialog.saveas()
+            save_mock.assert_called_once()
+
+        self.assertEqual(ui.combobox_decodings.currentIndex(), target)
+        self.assertEqual(self.dialog.decodings[target].get_chain(), expected_chain)
+        self.assertEqual(
+            [
+                ui.decoderchain.item(i).text().strip()
+                for i in range(ui.decoderchain.count())
+            ],
+            expected_chain[1:],
         )

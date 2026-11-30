@@ -257,10 +257,14 @@ class Encoding(object):
             if len(i):
                 try:
                     tsrc, tdst = i.split(":")
-                    src.append(self.str2bit(tsrc))
-                    dst.append(self.str2bit(tdst))
+                    tsrc, tdst = self.str2bit(tsrc), self.str2bit(tdst)
                 except (ValueError, AttributeError):
-                    pass
+                    continue
+
+                # An empty pattern can not be substituted
+                if len(tsrc) > 0 and len(tdst) > 0:
+                    src.append(tsrc)
+                    dst.append(tdst)
         return [src, dst]
 
     def get_subst_string(self, inpt):
@@ -359,7 +363,11 @@ class Encoding(object):
                     if self.cutmode < 0 or self.cutmode > 3:
                         self.cutmode = 0
                     if self.cutmode == 0 or self.cutmode == 1:
-                        self.cutmark = self.str2bit(tmp)
+                        try:
+                            self.cutmark = self.str2bit(tmp)
+                        except ValueError:
+                            # not a bit sequence, use default
+                            self.cutmark = array.array("B", [])
                         if len(self.cutmark) == 0:
                             self.cutmark = array.array("B", [True, False, True, False])
                     else:
@@ -472,10 +480,12 @@ class Encoding(object):
             # Remove additional bits
             offset = inpt_to % 8
             data_end = inpt_to - 16 - offset
-            c = GenericCRC(polynomial="16_standard", start_value=True)
-            crc = c.crc(inpt[whitening_start_pos:data_end])
-            for i in range(0, 16):
-                inpt[data_end + i] = crc[i]
+            # A message that is too short to contain a checksum keeps its bits
+            if data_end >= whitening_start_pos:
+                c = GenericCRC(polynomial="16_standard", start_value=True)
+                crc = c.crc(inpt[whitening_start_pos:data_end])
+                for i in range(0, 16):
+                    inpt[data_end + i] = crc[i]
 
         # Apply keystream (xor)
         for i in range(whitening_start_pos, inpt_to):
@@ -678,6 +688,9 @@ class Encoding(object):
 
         # Padding of inpt with zeros to multiple of SRC[0] length (every SRC/DST-length should be the same)
         minimum_item_size = len(src[0])
+        if minimum_item_size == 0:
+            return [], 1, self.ErrorState.WRONG_INPUT
+
         zero_padding = (
             minimum_item_size - (len(padded_inpt) % minimum_item_size)
         ) % minimum_item_size
