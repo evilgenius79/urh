@@ -100,7 +100,7 @@ class Histogram(object):
         for i in self.__active_indices:
             vector = self.__vectors[i]
             values[vector[start : start + length].tobytes()].append(i)
-        value = max(values, key=lambda x: len(x))
+        value = max(values, key=lambda x: len(values[x]))
         indices = values[value]
         return self.__vectors[indices[0]][start : start + length]
 

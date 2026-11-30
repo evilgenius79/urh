@@ -846,7 +846,13 @@ class ProtocolAnalyzer(object):
         format_finder = FormatFinder(self.messages)
         format_finder.run(max_iterations=10)
 
-        self.message_types[:] = format_finder.message_types
+        found = format_finder.message_types
+        old = list(self.message_types)
+        # Keep the order, so that the default message type stays the first one,
+        # and keep message types that are not assigned to a message
+        result = [next((new for new in found if new.id == o.id), o) for o in old]
+        result.extend(new for new in found if all(new.id != o.id for o in old))
+        self.message_types[:] = result
         for msg_type, indices in format_finder.existing_message_types.items():
             for i in indices:
                 self.messages[i].message_type = msg_type

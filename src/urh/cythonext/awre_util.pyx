@@ -103,7 +103,7 @@ cdef int64_t find(uint8_t[:] data, int64_t len_data, uint8_t element, int64_t st
 cpdef tuple get_raw_preamble_position(uint8_t[:] bitvector):
     cdef int64_t N = len(bitvector)
     if N == 0:
-        return 0, 0
+        return 0, 0, 0
 
     cdef int64_t i, j, n, m, start = -1
     cdef double k = 0
@@ -116,7 +116,7 @@ cpdef tuple get_raw_preamble_position(uint8_t[:] bitvector):
 
     cdef bool preamble_end_reached
 
-    while k < 2 and start < N:
+    while k < 2 and start < N - 1:
         start += 1
 
         a = bitvector[start]
@@ -142,13 +142,15 @@ cpdef tuple get_raw_preamble_position(uint8_t[:] bitvector):
         for j in range(n, len_preamble_pattern):
             preamble_pattern[j] = b
 
-        preamble_end = start
+        # If the pattern is repeated until the end of the message, the preamble ends there
+        preamble_end = start + lower_multiple_of_n(N - start, len_preamble_pattern)
         preamble_end_reached = False
         for i in range(start, N, len_preamble_pattern):
             if preamble_end_reached:
                 break
             for j in range(0, len_preamble_pattern):
-                if bitvector[i+j] != preamble_pattern[j]:
+                # never read behind the end of the message
+                if i + j >= N or bitvector[i+j] != preamble_pattern[j]:
                     preamble_end_reached = True
                     preamble_end = i
                     break
@@ -358,6 +360,9 @@ cpdef set check_crc_for_messages(list message_indices, list bitvectors,
     for j in range(0, end):
         index = message_indices[j]
         bits = bitvectors[index]
+        if len(bits) < crc_stop or len(bits) < data_stop:
+            # message too short for this checksum
+            continue
         crc_input = bits[data_start:data_stop]
         #check = int("".join(map(str, bits[crc_start:crc_stop])), 2)
         check = bit_array_to_number(bits[crc_start:crc_stop], crc_stop - crc_start)

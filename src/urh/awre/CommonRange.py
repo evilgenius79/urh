@@ -167,7 +167,7 @@ class CommonRange(object):
         :param end:
         :rtype: list of CommonRange
         """
-        if end < self.start or start > self.end:
+        if end <= self.start or start > self.end:
             # Other range is right or left of our range -> no overlapping
             return [copy.deepcopy(self)]
 

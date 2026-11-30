@@ -253,6 +253,9 @@ def detect_modulation_for_messages(signal: IQArray, message_indices: list) -> st
     return most_common(modulations_for_messages)
 
 
+MAX_HISTOGRAM_BINS = 100000
+
+
 def detect_center(rectangular_signal: np.ndarray, max_size=None):
     rect = rectangular_signal[rectangular_signal > -4]  # do not consider noise
 
@@ -263,11 +266,22 @@ def detect_center(rectangular_signal: np.ndarray, max_size=None):
     if max_size is not None and len(rect) > max_size:
         rect = rect[0:max_size]
 
+    if len(rect) == 0:
+        return None
+
     hist_min, hist_max = util.minmax(rect)
 
     # The step size of histogram is set to variance of the rectangular signal
     # If a signal has low variance we need to be more accurate at center detection
     hist_step = float(np.var(rect))
+    hist_range = float(hist_max) - float(hist_min)
+    if not np.isfinite(hist_step) or hist_step <= 0 or not np.isfinite(hist_range):
+        # For a segment with zero variance (constant line) or with invalid values
+        # it is not possible to find a center
+        return None
+
+    # A few outliers in a signal with low variance must not lead to billions of bins
+    hist_step = max(hist_step, hist_range / MAX_HISTOGRAM_BINS)
 
     try:
         y, x = np.histogram(

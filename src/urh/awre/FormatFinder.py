@@ -1,3 +1,4 @@
+import string
 import copy
 import math
 from collections import defaultdict
@@ -97,11 +98,22 @@ class FormatFinder(object):
         ]
         self.known_participant_addresses = {
             participants.index(p): np.array(
-                [int(h, 16) for h in p.address_hex], dtype=np.uint8
+                [int(h, 16) for h in self.__normalize_address(p.address_hex)],
+                dtype=np.uint8,
             )
             for p in participants
-            if p and p.address_hex
+            if p and self.__normalize_address(p.address_hex)
         }
+
+    @staticmethod
+    def __normalize_address(address_hex) -> str:
+        """
+        Addresses are entered by the user, e.g. as 0x1A2B, 1a:2b or 1a 2b
+        """
+        address = str(address_hex or "").strip()
+        if address.lower().startswith("0x"):
+            address = address[2:]
+        return "".join(c for c in address if c in string.hexdigits)
 
     @property
     def message_types(self):
@@ -468,8 +480,9 @@ class FormatFinder(object):
                 partitions.append([cur_rng])
                 continue
 
-            last_rng = partitions[-1][-1]  # type: CommonRange
-            if cur_rng.overlaps_with(last_rng):
+            # A long range may overlap with a later range, even if the range
+            # between them does not, so compare with all ranges of the partition
+            if any(cur_rng.overlaps_with(rng) for rng in partitions[-1]):
                 partitions[-1].append(cur_rng)
             else:
                 partitions.append([cur_rng])
@@ -482,9 +495,11 @@ class FormatFinder(object):
             possible_solutions = []
             for i, rng in enumerate(partition):
                 # Append every range to this solution that does not overlap with current rng
-                solution = [rng] + [
-                    r for r in partition[i + 1 :] if not rng.overlaps_with(r)
-                ]
+                solution = [rng]
+                for r in partition[i + 1 :]:
+                    # must not overlap with any range that is already in the solution
+                    if not any(s.overlaps_with(r) for s in solution):
+                        solution.append(r)
                 possible_solutions.append(solution)
 
             # Take solution that maximizes score. In case of tie, choose solution with shorter total length.
