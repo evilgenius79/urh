@@ -110,11 +110,26 @@ cpdef array_to_QPath(np.int64_t[:] x, y):
     arr = np.frombuffer(buffer, dtype=[('c', '>i4'), ('x', '>f8'), ('y', '>f8')], count=n, offset=4)
 
     arr['x'] = x
-    arr['y'] = np.negative(y)  # negate y since coordinate system is inverted
+    # negate y since coordinate system is inverted. Convert before negating,
+    # because the smallest value of a signed integer type has no positive counterpart
+    y_values = np.negative(np.asarray(y, dtype=np.float64))
+    if not np.all(np.isfinite(y_values)):
+        # Qt discards the whole path if a single coordinate is not finite
+        y_values = np.nan_to_num(y_values, nan=0.0, posinf=0.0, neginf=0.0)
+    arr['y'] = y_values
     arr['c'] = 1
+    # A path must start with a MoveTo element (0), otherwise Qt >= 6.12 rejects it
+    arr['c'][0] = 0
 
     path = QPainterPath()
     ds = QDataStream(buffer)
     ds >> path
+
+    if path.elementCount() != n:
+        # Qt did not accept the serialized path, so create it the slow way
+        path = QPainterPath()
+        path.moveTo(float(x[0]), float(y_values[0]))
+        for i in range(1, n):
+            path.lineTo(float(x[i]), float(y_values[i]))
 
     return path
