@@ -148,3 +148,48 @@ class TestProtocolSniffer(QtTestCase):
         self.assertGreater(sniffer.signal.center, 0.6)
         self.assertLess(sniffer.signal.center, 0.9)
         self.assertEqual(sniffer.plain_bits_str, ["11111", "10101010"])
+
+    def __get_sniffer(self, samples_per_symbol=100) -> ProtocolSniffer:
+        return ProtocolSniffer(
+            samples_per_symbol=samples_per_symbol,
+            center=0.0942,
+            center_spacing=0.1,
+            noise=0.1,
+            tolerance=2,
+            modulation_type="FSK",
+            bits_per_symbol=1,
+            device=NetworkSDRInterfacePlugin.NETWORK_SDR_NAME,
+            backend_handler=BackendHandler(),
+            network_raw_mode=True,
+        )
+
+    @staticmethod
+    def __get_modulator(samples_per_symbol=100) -> Modulator:
+        modulator = Modulator("test")
+        modulator.samples_per_symbol = samples_per_symbol
+        modulator.sample_rate = 1e6
+        modulator.modulation_type = "FSK"
+        modulator.parameters[1] = 20e3
+        modulator.parameters[0] = 10e3
+        return modulator
+
+    @staticmethod
+    def __feed(sniffer: ProtocolSniffer, chunks):
+        # This is what the sniff thread does with the data it gets from the device
+        demodulate_data = sniffer._ProtocolSniffer__demodulate_data
+        for chunk in chunks:
+            demodulate_data(chunk)
+
+    def test_message_start_at_end_of_received_data(self):
+        bits = "1100101011010011101000111"
+        message = self.__get_modulator().modulate(list(map(int, bits)), 0).data
+        silence = np.zeros((30000, 2), dtype=np.float32)
+
+        # The message starts shortly before the device data ends,
+        # so that this data is below noise as a whole
+        stream = np.concatenate((silence[:9850], message, silence))
+        sniffer = self.__get_sniffer()
+        self.__feed(
+            sniffer, (stream[i : i + 10000] for i in range(0, len(stream), 10000))
+        )
+        self.assertEqual(sniffer.plain_bits_str, [bits])

@@ -79,6 +79,8 @@ class ProtocolSniffer(ProtocolAnalyzer, QObject):
         self.automatic_center = False
 
         self.pause_length = 0
+        # Data below noise that was received before the current message
+        self.__last_silent_data = None
         self.is_running = False
 
         self.store_messages = True
@@ -99,6 +101,9 @@ class ProtocolSniffer(ProtocolAnalyzer, QObject):
 
     def __clear_buffer(self):
         self.__current_buffer_index = 0
+        # Range of the buffer without silence before and after the message(s)
+        self.__signal_start = 0
+        self.__signal_end = 0
 
     def __buffer_is_full(self):
         return self.__current_buffer_index >= len(self.__buffer) - 2
@@ -107,7 +112,7 @@ class ProtocolSniffer(ProtocolAnalyzer, QObject):
         self.__buffer = IQArray(
             None, self.rcv_device.data_type, int(self.BUFFER_SIZE_MB * 1000 * 1000 / 8)
         )
-        self.__current_buffer_index = 0
+        self.__clear_buffer()
 
     def decoded_to_string(self, view: int, start=0, include_timestamps=True):
         result = []
@@ -219,17 +224,35 @@ class ProtocolSniffer(ProtocolAnalyzer, QObject):
                 + 0.1 * np.sqrt(np.max(power_spectrum))
             )
 
+        # Number of samples without signal after which a message is complete
+        min_pause_length = 10 * self.signal.samples_per_symbol
+
         if is_above_noise:
+            if self.__current_buffer_index == 0 and self.__last_silent_data is not None:
+                # The message may have started at the end of the previous data,
+                # which was below noise as a whole
+                self.__add_to_buffer(self.__last_silent_data)
+                self.__signal_start = self.__current_buffer_index
+            self.__last_silent_data = None
+
             self.__add_to_buffer(data)
+            self.__signal_end = self.__current_buffer_index
             self.pause_length = 0
             if not self.__buffer_is_full():
                 return
         else:
+            # Do not add more silence to the buffer than was received together with
+            # the message: Silence may be zeros of the message (OOK), so a message is
+            # only complete after a pause of this length
             self.pause_length += len(data)
-            if self.pause_length < 10 * self.signal.samples_per_symbol:
+            if self.pause_length < min_pause_length:
                 self.__add_to_buffer(data)
+                self.__last_silent_data = None
                 if not self.__buffer_is_full():
                     return
+            else:
+                # Copy the data, because the device overwrites its buffer
+                self.__last_silent_data = np.array(data)
 
         if self.__current_buffer_index == 0:
             return
@@ -239,13 +262,18 @@ class ProtocolSniffer(ProtocolAnalyzer, QObject):
         self.signal.timestamp = time.time() - (
             len(self.signal.iq_array) / self.rcv_device.sample_rate
         )  # timestamp of the first sample in our buffer
+        signal_start, signal_end = self.__signal_start, self.__signal_end
         self.__clear_buffer()
         self.signal._qad = None
 
         samples_per_symbol = self.signal.samples_per_symbol
         if self.automatic_center:
+            # Do not consider the silence before and after the message(s)
+            qad = self.signal.qad
+            if signal_start < signal_end:
+                qad = qad[signal_start:signal_end]
             center = AutoInterpretation.detect_center(
-                self.signal.qad, max_size=150 * samples_per_symbol
+                qad, max_size=150 * samples_per_symbol
             )
             if center is not None:
                 # keep current center if no center could be detected
@@ -295,6 +323,8 @@ class ProtocolSniffer(ProtocolAnalyzer, QObject):
 
     def clear(self):
         self.__clear_buffer()
+        self.__last_silent_data = None
+        self.pause_length = 0
         self.messages.clear()
 
     def __emit_started(self):
