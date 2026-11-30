@@ -2,6 +2,9 @@ import unittest
 
 import numpy as np
 
+from urh.cythonext.path_creator import create_live_path, create_path
+from urh.cythonext.signal_functions import afp_demod
+from urh.cythonext.util import get_magnitudes, minmax
 from urh.signalprocessing.IQArray import IQArray
 
 
@@ -195,3 +198,34 @@ class TestIQArray(unittest.TestCase):
             np.array_equal(iq32u, np.array([0, 32767, 32767, 65534], dtype=np.uint16)),
             msg=iq32u,
         )
+
+    def test_magnitudes(self):
+        # Negative int8 samples must not be read as unsigned values,
+        # see https://github.com/jopohl/urh/issues/1160
+        data = np.array([[-128, 127], [-1, 0], [0, -100], [3, -4], [100, 50]])
+        expected = np.sqrt(np.sum(data.astype(np.float64) ** 2, axis=1))
+
+        for dtype in (np.int8, np.int16, np.float32):
+            magnitudes = IQArray(data.astype(dtype)).magnitudes
+            self.assertTrue(np.allclose(magnitudes, expected), msg=magnitudes)
+
+        iq16u = IQArray(np.array([[255, 0], [128, 128], [3, 4]], dtype=np.uint8))
+        self.assertTrue(
+            np.allclose(iq16u.magnitudes, [255, np.sqrt(2) * 128, 5]),
+            msg=iq16u.magnitudes,
+        )
+
+    def test_minmax(self):
+        self.assertEqual(
+            minmax(np.array([-1, 127, 0, -128], dtype=np.int8)), (-128, 127)
+        )
+        self.assertEqual(minmax(np.array([255, 127, 0, 128], dtype=np.uint8)), (0, 255))
+        self.assertEqual(minmax(np.array([-1, 5, 0, -300], dtype=np.int16)), (-300, 5))
+
+    def test_int8_is_signed_in_cython_functions(self):
+        # The signedness of a plain C "char" depends on the platform (it is unsigned
+        # on ARM Linux), so np.int8 samples must be bound to "signed char" explicitly,
+        # see https://github.com/jopohl/urh/issues/1160
+        for func in (get_magnitudes, minmax, afp_demod, create_path, create_live_path):
+            self.assertIn("signed char", func.__signatures__, msg=func.__name__)
+            self.assertNotIn("char", func.__signatures__, msg=func.__name__)

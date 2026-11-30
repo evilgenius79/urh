@@ -1,5 +1,7 @@
+# Use "signed char" for np.int8 samples: the signedness of plain "char" is implementation-defined
+# (e.g. unsigned on ARM Linux), which breaks int8 IQ data there (https://github.com/jopohl/urh/issues/1160)
 ctypedef fused iq:
-    char
+    signed char
     unsigned char
     short
     unsigned short

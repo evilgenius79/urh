@@ -4,7 +4,7 @@ import unittest
 import numpy as np
 
 from tests.utils_testing import get_path_for_data_file
-from urh.cythonext.signal_functions import modulate_c
+from urh.cythonext.signal_functions import afp_demod, modulate_c
 from urh.signalprocessing.IQArray import IQArray
 from urh.signalprocessing.ProtocolAnalyzer import ProtocolAnalyzer
 from urh.signalprocessing.Signal import Signal
@@ -66,6 +66,37 @@ class TestDemodulations(unittest.TestCase):
 
         signal.qad_center = 0
         signal.samples_per_symbol = 8
+
+        proto_analyzer = ProtocolAnalyzer(signal)
+        proto_analyzer.get_protocol_from_signal()
+        self.assertEqual(proto_analyzer.plain_bits_str[0], bits_str)
+
+    def test_fsk_int8(self):
+        # int8 samples must be handled as signed values on every platform,
+        # see https://github.com/jopohl/urh/issues/1160
+        bits_str = "10101100111000"
+        bits = array.array("B", list(map(int, bits_str)))
+        parameters = array.array("f", [-10e3, 10e3])
+        result = modulate_c(
+            bits, 100, "FSK", parameters, 1, 100, 40e3, 0, 1e6, 1000, 0, dtype=np.int8
+        )
+        self.assertEqual(result.dtype, np.int8)
+        self.assertLess(result.min(), -90)
+        self.assertGreater(result.max(), 90)
+
+        # Same sample values must give the same result regardless of the data type
+        self.assertTrue(
+            np.array_equal(
+                afp_demod(result, 0, "FSK", 2),
+                afp_demod(result.astype(np.int16), 0, "FSK", 2),
+            )
+        )
+
+        signal = Signal("")
+        signal.iq_array = IQArray(result)
+        signal.modulation_type = "FSK"
+        signal.samples_per_symbol = 100
+        signal.center = 0
 
         proto_analyzer = ProtocolAnalyzer(signal)
         proto_analyzer.get_protocol_from_signal()
