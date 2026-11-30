@@ -19,6 +19,7 @@ class Encoding(object):
         EOF_NOT_FOUND = "eof not found"
         WRONG_INPUT = "wrong input"
         MISSING_EXTERNAL_PROGRAM = "Please set external de/encoder program!"
+        EXTERNAL_PROGRAM_NOT_ALLOWED = "external program was not allowed to run"
         INVALID_CUTMARK = "cutmark is not valid"
         MISC = "general error"
         WRONG_PARAMETERS = "wrong parameters"
@@ -30,6 +31,10 @@ class Encoding(object):
         self.mode = 0
         self.external_decoder = ""
         self.external_encoder = ""
+        # External programs are run with the rights of the user. Decodings that were
+        # read from a file (see read_decoders_from_xml_tag) must not run them unless
+        # the user allowed it, because the file may have been made by somebody else.
+        self.external_programs_allowed = True
         self.multiple = 1
         self.src = []  # [[True, True], [True, False], [False, True], [False, False]]
         self.dst = []  # [[False, False], [False, True], [True, False], [True, True]]
@@ -113,6 +118,18 @@ class Encoding(object):
     @property
     def contains_cut(self) -> bool:
         return self.code_cut in self.chain
+
+    @property
+    def external_programs(self) -> list:
+        """
+        :return: commands of all external programs this decoding wants to run
+        """
+        result = []
+        for i in range(1, len(self.chain) - 1):
+            if self.chain[i] == self.code_externalprogram:
+                # Everything that is not empty counts, like in code_externalprogram
+                result.extend(c for c in str(self.chain[i + 1]).split(";") if c != "")
+        return result
 
     def __str__(self):
         return self.name
@@ -734,6 +751,9 @@ class Encoding(object):
     def code_externalprogram(self, decoding, inpt):
         errors = 0
 
+        if not self.external_programs_allowed:
+            return [], 1, self.ErrorState.EXTERNAL_PROGRAM_NOT_ALLOWED
+
         if decoding and self.external_decoder != "":
             output = self.charstr2bit(
                 util.run_command(self.external_decoder, self.bit2str(inpt))
@@ -957,6 +977,13 @@ class Encoding(object):
 
     @staticmethod
     def read_decoders_from_xml_tag(xml_tag: ET.Element):
+        """
+        Read the decodings of a file (project, protocol, fuzzing or simulator profile).
+
+        The returned decodings do not run their external programs, because whoever
+        made the file chose them. It is up to the caller to ask the user and to set
+        external_programs_allowed on approval.
+        """
         if xml_tag is None:
             return []
 
@@ -969,5 +996,7 @@ class Encoding(object):
         decoders = []
         for decoding_tag in xml_tag.findall("decoding"):
             conf = [d.strip().replace("'", "") for d in decoding_tag.text.split(",")]
-            decoders.append(Encoding(conf))
+            decoder = Encoding(conf)
+            decoder.external_programs_allowed = len(decoder.external_programs) == 0
+            decoders.append(decoder)
         return decoders

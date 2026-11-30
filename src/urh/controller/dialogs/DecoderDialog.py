@@ -182,11 +182,26 @@ class DecoderDialog(QDialog):
             )
             with open(os.path.join(prefix, settings.DECODINGS_FILE), "w") as f:
                 for i in range(0, self.ui.combobox_decodings.count()):
+                    if not self.decodings[i].external_programs_allowed:
+                        # External programs of the user's own decodings are always
+                        # run, so do not take over programs that were not allowed.
+                        continue
                     str = ""
                     for j in self.decodings[i].get_chain():
                         str += repr(j) + ", "
                     str += "\n"
                     f.write(str)
+
+    def __create_decoding(self) -> Encoding:
+        decoding = Encoding(self.chainstr)
+        if not self.e.external_programs_allowed:
+            # Made from a decoding of a file, whose external programs were not
+            # allowed by the user. So ask again, now for the programs as edited here.
+            decoding.external_programs_allowed = len(decoding.external_programs) == 0
+            self.project_manager.confirm_external_programs(
+                [decoding], "a file you opened"
+            )
+        return decoding
 
     def saveas(self):
         # Ask for a name
@@ -206,13 +221,13 @@ class DecoderDialog(QDialog):
             for i in range(0, len(self.decodings)):
                 if name == self.decodings[i].name:
                     self.ui.combobox_decodings.setCurrentIndex(i)
-                    self.decodings[i] = Encoding(self.chainstr)
+                    self.decodings[i] = self.__create_decoding()
                     self.set_e()
                     self.ui.saveas.setVisible(False)
                     self.save_to_file()
                     return
 
-            self.decodings.append(Encoding(self.chainstr))
+            self.decodings.append(self.__create_decoding())
             self.ui.combobox_decodings.addItem(self.chainstr[0])
             self.ui.combobox_decodings.setCurrentIndex(
                 self.ui.combobox_decodings.count() - 1

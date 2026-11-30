@@ -338,20 +338,24 @@ class SimulatorTabController(QWidget):
         self.ui.tblViewMessage.resize_columns()
         self.update_ui()
 
-    def load_config_from_xml_tag(self, xml_tag, update_before=True):
+    def load_config_from_xml_tag(self, xml_tag, update_before=True, filename=""):
         if xml_tag is None:
             return
 
         if update_before:
             self.simulator_config.on_project_updated()
 
-        self.simulator_config.load_from_xml(xml_tag, self.proto_analyzer.message_types)
+        self.simulator_config.load_from_xml(
+            xml_tag, self.proto_analyzer.message_types, filename=filename
+        )
         self.project_manager.project_updated.emit()
 
     def load_simulator_file(self, filename: str):
         try:
             tree = ET.parse(filename)
-            self.load_config_from_xml_tag(tree.getroot(), update_before=False)
+            self.load_config_from_xml_tag(
+                tree.getroot(), update_before=False, filename=filename
+            )
         except Exception as e:
             logger.exception(e)
 

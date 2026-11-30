@@ -631,7 +631,11 @@ class GeneratorTabController(QWidget):
                 ),
                 0,
             )
-            if msg.decoder != encodings_from_file[i]:
+            if (
+                msg.decoder != encodings_from_file[i]
+                or msg.decoder.external_programs_allowed
+                != encodings_from_file[i].external_programs_allowed
+            ):
                 update = True
                 msg.decoder = encodings_from_file[i]
                 msg.clear_decoded_bits()
@@ -779,6 +783,12 @@ class GeneratorTabController(QWidget):
         try:
             self.modulators = ProjectManager.read_modulators_from_file(filename)
             self.table_model.protocol.from_xml_file(filename)
+            messages = self.table_model.protocol.messages
+            if self.project_manager.confirm_external_programs(
+                [msg.decoder for msg in messages], filename
+            ):
+                for msg in messages:
+                    msg.decoder = msg.decoder  # decode again with allowed programs
             self.refresh_pause_list()
             self.refresh_estimated_time()
             self.refresh_modulators()

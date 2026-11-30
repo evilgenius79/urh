@@ -257,7 +257,7 @@ class SimulatorConfiguration(QObject):
             item for item in self.get_all_items() if isinstance(item, SimulatorMessage)
         ]
 
-    def load_from_xml(self, xml_tag: ET.Element, message_types):
+    def load_from_xml(self, xml_tag: ET.Element, message_types, filename=""):
         assert xml_tag.tag == "simulator_config"
         items = []
 
@@ -278,9 +278,11 @@ class SimulatorConfiguration(QObject):
 
         decodings_tag = xml_tag.find("decodings")
         if decodings_tag is not None:
-            self.project_manager.decodings = Encoding.read_decoders_from_xml_tag(
-                decodings_tag
+            decodings = Encoding.read_decoders_from_xml_tag(decodings_tag)
+            self.project_manager.confirm_external_programs(
+                decodings, filename or "a simulator profile"
             )
+            self.project_manager.decodings = decodings
 
         rx_config_tag = xml_tag.find("simulator_rx_conf")
         if rx_config_tag is not None:

@@ -43,6 +43,7 @@ class ProjectManager(QObject):
         self.simulator_error_handling_index = 2
 
         self.__project_file = None
+        self.__is_asking = False  # see confirm_external_programs
 
         self.__modulators = [Modulator("Modulator")]  # type: list[Modulator]
 
@@ -158,6 +159,71 @@ class ProjectManager(QObject):
 
         self.decodings = decodings if decodings else fallback
 
+    def confirm_external_programs(self, decodings, source: str) -> bool:
+        """
+        Decodings that were read from a file do not run their external programs
+        (see Encoding.read_decoders_from_xml_tag), because these programs can do
+        everything the user can do. Show the programs and ask if they may be run.
+
+        :param decodings: decodings that were read from a file
+        :param source: where the decodings come from, e.g. the name of the file
+        :return: True if there were programs to ask for and the user allowed them
+        """
+        not_allowed = []
+        for decoding in decodings:
+            if not decoding.external_programs_allowed and not any(
+                decoding is d for d in not_allowed
+            ):
+                not_allowed.append(decoding)
+
+        if len(not_allowed) == 0:
+            return False
+
+        def printable(text: str) -> str:
+            # Characters like line breaks must not be able to hide a program
+            return "".join(
+                c if c.isprintable() else c.encode("unicode_escape").decode()
+                for c in text
+            )
+
+        programs = []
+        for decoding in not_allowed:
+            for command in decoding.external_programs:
+                program = printable("{}: {}".format(decoding.name, command))
+                if program not in programs:
+                    programs.append(program)
+
+        message_box = QMessageBox(
+            QMessageBox.Icon.Warning,
+            "External programs",
+            "Decodings from {} want to run these external programs:\n\n{}\n\n"
+            "They were not run so far. External programs can do everything you "
+            "can do on this computer, so only allow them if you trust the origin "
+            "of the decodings.\n\n"
+            "Do you want to allow these programs?".format(
+                printable(source), "\n".join(programs)
+            ),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            self.main_controller,
+        )
+        # The text comes from the file, so never interpret it as rich text
+        message_box.setTextFormat(Qt.TextFormat.PlainText)
+        message_box.setDefaultButton(QMessageBox.StandardButton.No)
+        # The question may be asked in the middle of loading a project, which
+        # must not be saved by the autosave timer in this state (see save_project)
+        self.__is_asking = True
+        try:
+            allowed = message_box.exec() == QMessageBox.StandardButton.Yes.value
+        finally:
+            self.__is_asking = False
+        message_box.deleteLater()
+
+        if allowed:
+            for decoding in not_allowed:
+                decoding.external_programs_allowed = True
+
+        return allowed
+
     @staticmethod
     def read_device_conf_dict(tag: ET.Element, target_dict):
         if tag is None:
@@ -268,7 +334,9 @@ class ProjectManager(QObject):
             )
             self.main_controller.add_files(self.read_opened_filenames())
             self.read_compare_frame_groups(root)
-            self.decodings = Encoding.read_decoders_from_xml_tag(root.find("protocol"))
+            decodings = Encoding.read_decoders_from_xml_tag(root.find("protocol"))
+            self.confirm_external_programs(decodings, self.project_file)
+            self.decodings = decodings
 
             cfc.proto_analyzer.message_types[:] = self.read_message_types()
             cfc.message_type_table_model.update()
@@ -289,7 +357,7 @@ class ProjectManager(QObject):
 
             self.modulators = self.read_modulators_from_project_file()
             self.main_controller.simulator_tab_controller.load_config_from_xml_tag(
-                root.find("simulator_config")
+                root.find("simulator_config"), filename=self.project_file
             )
 
         if len(self.project_path) > 0 and self.project_file is None:
@@ -402,6 +470,9 @@ class ProjectManager(QObject):
 
     def save_project(self, simulator_config=None):
         if self.project_file is None or not os.path.isfile(self.project_file):
+            return
+
+        if self.__is_asking:
             return
 
         # Recreate file

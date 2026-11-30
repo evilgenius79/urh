@@ -5,6 +5,8 @@ import shutil
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
+from unittest import mock
 
 from tests.utils_testing import get_path_for_data_file
 from urh import settings
@@ -325,6 +327,70 @@ class TestDecoding(unittest.TestCase):
 
         decoded = e.decode(encoded)
         self.assertEqual(decoded, data)
+
+    def test_external_from_file_is_not_run(self):
+        """
+        Decodings of a file may have been made by somebody else,
+        so their external programs must not be run without asking the user.
+        """
+        encoder = '{} "{}"'.format(sys.executable, get_path_for_data_file("encode.py"))
+        decoder = '{} "{}"'.format(sys.executable, get_path_for_data_file("decode.py"))
+        chain = ["from file", settings.DECODING_EXTERNAL, decoder + ";" + encoder]
+
+        decodings_tag = ET.Element("decodings")
+        ET.SubElement(decodings_tag, "decoding").text = "'NRZ', "
+        ET.SubElement(decodings_tag, "decoding").text = "".join(
+            "'{}', ".format(c) for c in chain
+        )
+        # A program can have any name, e.g. a no-break space
+        ET.SubElement(decodings_tag, "decoding").text = "'x', '{}', '\u00a0;', ".format(
+            settings.DECODING_EXTERNAL
+        )
+        # Nothing to run here
+        ET.SubElement(decodings_tag, "decoding").text = "'y', '{}', ';', ".format(
+            settings.DECODING_EXTERNAL
+        )
+
+        data = array.array("B", [1, 1, 0, 0, 1, 1])
+        with mock.patch.object(util, "run_command", wraps=util.run_command) as run:
+            nrz, e, nbsp, unset = Encoding.read_decoders_from_xml_tag(decodings_tag)
+            self.assertEqual(nbsp.external_programs, ["\u00a0"])
+            self.assertFalse(nbsp.external_programs_allowed)
+            self.assertEqual(len(nbsp.decode(data)), 0)
+            self.assertEqual(unset.external_programs, [])
+            self.assertTrue(unset.external_programs_allowed)
+            self.assertEqual(
+                unset.analyze(data)[1], Encoding.ErrorState.MISSING_EXTERNAL_PROGRAM
+            )
+
+            decoded, errors, state = e.code(True, data)
+            encoded = e.encode(data)
+            decoded_by_copy = copy.deepcopy(e).decode(data)
+            run.assert_not_called()
+
+            self.assertEqual(len(decoded), 0)
+            self.assertEqual(len(encoded), 0)
+            self.assertEqual(len(decoded_by_copy), 0)
+            self.assertEqual(errors, 1)
+            self.assertEqual(state, Encoding.ErrorState.EXTERNAL_PROGRAM_NOT_ALLOWED)
+            self.assertFalse(e.external_programs_allowed)
+            self.assertEqual(e.external_programs, [decoder, encoder])
+
+            # Decodings without external programs are not affected
+            self.assertTrue(nrz.external_programs_allowed)
+            self.assertEqual(nrz.external_programs, [])
+            self.assertEqual(nrz.decode(data), data)
+
+            # The programs are kept, so they are not lost when saving the file again
+            self.assertEqual(e.get_chain(), chain)
+
+            # They are run as soon as the user allowed them
+            e.external_programs_allowed = True
+            self.assertEqual(e.decode(data), array.array("B", [1, 0, 1]))
+            run.assert_called_once_with(decoder, "110011")
+            self.assertEqual(
+                e.encode(data), array.array("B", [1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1])
+            )
 
     def test_data_whitening(self):
         e = Encoding()

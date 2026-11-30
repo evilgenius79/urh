@@ -522,7 +522,11 @@ class CompareFrameController(QWidget):
             if decoder is None:
                 continue
 
-            if msg.decoder != decoder:
+            if (
+                msg.decoder != decoder
+                or msg.decoder.external_programs_allowed
+                != decoder.external_programs_allowed
+            ):
                 update = True
                 msg.decoder = decoder
                 msg.clear_decoded_bits()
@@ -573,6 +577,11 @@ class CompareFrameController(QWidget):
             pa.from_binary(filename)
         else:
             pa.from_xml_file(filename=filename, read_bits=True)
+            if self.project_manager.confirm_external_programs(
+                [msg.decoder for msg in pa.messages], filename
+            ):
+                for msg in pa.messages:
+                    msg.decoder = msg.decoder  # decode again with allowed programs
             for messsage_type in pa.message_types:
                 if messsage_type not in self.proto_analyzer.message_types:
                     if messsage_type.name in (
