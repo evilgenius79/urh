@@ -178,7 +178,16 @@ def detect_modulation(data: np.ndarray, wavelet_scale=4, median_filter_order=11)
         v < 0.15
         for v in (var_mag, var_norm_mag, var_filtered_mag, var_filtered_norm_mag)
     ):
-        return "OOK"
+        # Neither amplitude nor frequency change much from sample to sample. This
+        # is the case for a single pulse (OOK), but also for signals with a high
+        # sample rate, e.g. FSK whose frequencies differ only slightly per sample.
+        # Envelope and spectrum of a signal do not depend on the sample rate.
+        magnitudes = np.abs(data)
+        if np.std(magnitudes) > 0.25 * np.mean(magnitudes):
+            # The amplitude is modulated
+            return "OOK"
+
+        return "FSK" if __has_multiple_frequencies(data) else "OOK"
 
     if var_mag > 1.5 * var_norm_mag:
         # ASK or QAM
@@ -191,20 +200,24 @@ def detect_modulation(data: np.ndarray, wavelet_scale=4, median_filter_order=11)
         else:
             # Now we either have a FSK signal or we a have OOK single pulse
             # If we have an FSK, there should be at least two peaks in FFT
-            fft = np.fft.fft(data[0 : 2 ** int(np.log2(len(data)))])
-            fft = np.abs(np.fft.fftshift(fft))
-            ten_greatest_indices = np.argsort(fft)[::-1][0:10]
-            greatest_index = ten_greatest_indices[0]
-            min_distance = 10
-            min_freq = 100  # 100 seems to be magnitude of noise frequency
+            return "FSK" if __has_multiple_frequencies(data) else "OOK"
 
-            if any(
-                abs(i - greatest_index) >= min_distance and fft[i] >= min_freq
-                for i in ten_greatest_indices
-            ):
-                return "FSK"
-            else:
-                return "OOK"
+
+def __has_multiple_frequencies(data: np.ndarray) -> bool:
+    """
+    Check if there are at least two peaks in the spectrum of the given signal
+    """
+    fft = np.fft.fft(data[0 : 2 ** int(np.log2(len(data)))])
+    fft = np.abs(np.fft.fftshift(fft))
+    ten_greatest_indices = np.argsort(fft)[::-1][0:10]
+    greatest_index = ten_greatest_indices[0]
+    min_distance = 10
+    min_freq = 100  # 100 seems to be magnitude of noise frequency
+
+    return any(
+        abs(i - greatest_index) >= min_distance and fft[i] >= min_freq
+        for i in ten_greatest_indices
+    )
 
 
 def detect_modulation_for_messages(signal: IQArray, message_indices: list) -> str:

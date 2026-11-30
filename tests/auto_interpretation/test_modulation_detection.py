@@ -51,3 +51,56 @@ class TestModulationDetection(unittest.TestCase):
         data = modulator.modulate("10101010111000")
         mod = AutoInterpretation.detect_modulation(data)
         self.assertEqual(mod, "PSK")
+
+    @staticmethod
+    def __modulate(
+        modulation_type, parameters, sample_rate, bits, noise=0.01, carrier=0.0
+    ):
+        # 50 microseconds per symbol
+        modulator = Modulator("test")
+        modulator.modulation_type = modulation_type
+        modulator.sample_rate = sample_rate
+        modulator.samples_per_symbol = int(50e-6 * sample_rate)
+        modulator.carrier_freq_hz = carrier
+        modulator.parameters[0], modulator.parameters[1] = parameters
+        data = modulator.modulate(bits, 0).as_complex64()
+
+        rng = np.random.RandomState(len(bits))
+        noise = rng.normal(0, noise, len(data)) + 1j * rng.normal(0, noise, len(data))
+        return data + noise.astype(np.complex64)
+
+    def test_fsk_with_high_sample_rate(self):
+        # The frequencies of a FSK signal hardly differ from sample to sample if the
+        # sample rate is high, see https://github.com/jopohl/urh/issues/1202
+        bits = [int(b) for b in "101011001110001011010011101000111010"]
+        for sample_rate in (1e6, 2e6, 4e6, 8e6, 16e6):
+            for noise in (0.01, 0.05):
+                data = self.__modulate("FSK", (-20e3, 20e3), sample_rate, bits, noise)
+                self.assertEqual(
+                    AutoInterpretation.detect_modulation(data),
+                    "FSK",
+                    msg="{} {}".format(sample_rate, noise),
+                )
+
+    def test_single_pulse_with_high_sample_rate(self):
+        for sample_rate in (1e6, 4e6, 16e6):
+            for noise in (0.01, 0.05):
+                data = self.__modulate(
+                    "ASK", (0, 100), sample_rate, [1] * 30, noise, carrier=20e3
+                )
+                self.assertEqual(
+                    AutoInterpretation.detect_modulation(data),
+                    "OOK",
+                    msg="{} {}".format(sample_rate, noise),
+                )
+
+    def test_ask_with_high_sample_rate(self):
+        # Two amplitudes that are not zero must not be taken for two frequencies
+        bits = [int(b) for b in "101011001110001011010011101000111010"]
+        for sample_rate in (4e6, 8e6, 16e6):
+            data = self.__modulate("ASK", (30, 100), sample_rate, bits, carrier=20e3)
+            self.assertIn(
+                AutoInterpretation.detect_modulation(data),
+                ("ASK", "OOK"),
+                msg=str(sample_rate),
+            )
