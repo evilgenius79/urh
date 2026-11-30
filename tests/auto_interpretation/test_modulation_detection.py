@@ -104,3 +104,24 @@ class TestModulationDetection(unittest.TestCase):
                 ("ASK", "OOK"),
                 msg=str(sample_rate),
             )
+
+    def test_ook_is_not_detected_as_fsk(self):
+        # A constant offset and the sidebands of a weak amplitude modulation
+        # are no second frequency
+        bits = [int(b) for b in "101011001110001011010011101000111010"]
+        for sample_rate in (1e6, 2e6, 8e6):
+            pulse = self.__modulate("ASK", (0, 100), sample_rate, [1] * 30, 0.01, 20e3)
+            for offset in (0.1, 0.2):
+                self.assertEqual(
+                    AutoInterpretation.detect_modulation(pulse + offset),
+                    "OOK",
+                    msg="pulse with offset {} at {}".format(offset, sample_rate),
+                )
+
+            for low_amplitude in (60, 70, 80, 90):
+                data = self.__modulate("ASK", (low_amplitude, 100), sample_rate, bits)
+                self.assertNotEqual(
+                    AutoInterpretation.detect_modulation(data),
+                    "FSK",
+                    msg="ASK {}% at {}".format(low_amplitude, sample_rate),
+                )

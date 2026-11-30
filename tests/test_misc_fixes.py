@@ -27,6 +27,20 @@ class TestMiscFixes(QtTestCase):
         # The largest value must not wrap around to the smallest one
         self.assertEqual(result.tolist(), [[-127, -126], [-1, 0], [1, 2], [127, 127]])
 
+    def test_rtl_tcp(self):
+        from urh.dev.native.RTLSDRTCP import RTLSDRTCP
+
+        buffer = bytes([0, 1, 126, 127, 128, 129, 254, 255])
+        self.assertEqual(
+            RTLSDRTCP.bytes_to_iq(buffer).tolist(),
+            [[-127, -126], [-1, 0], [1, 2], [127, 127]],
+        )
+
+        # The port is only set by the user interface, there must be a default
+        device = RTLSDRTCP(433.92e6, 20, 2e6, 2e6, device_number=0)
+        self.assertEqual(device.port, 1234)
+        self.assertEqual(device.receive_process_arguments[-1], 1234)
+
     def test_psk_demodulation_starts_with_first_sample(self):
         # Samples below noise get the value for noise, also the first one
         samples = np.zeros((10, 2), dtype=np.float32)

@@ -128,8 +128,21 @@ class Encoding(object):
         for i in range(1, len(self.chain) - 1):
             if self.chain[i] == self.code_externalprogram:
                 # Everything that is not empty counts, like in code_externalprogram
-                result.extend(c for c in str(self.chain[i + 1]).split(";") if c != "")
+                result.extend(
+                    c for c in self.split_external_programs(self.chain[i + 1]) if c
+                )
         return result
+
+    @staticmethod
+    def split_external_programs(parameter: str) -> tuple:
+        """
+        Split the parameter of an external program into decoder and encoder.
+        They are separated by the last semicolon, so the decoder may contain some.
+        """
+        decoder, _, encoder = str(parameter).rpartition(";")
+        if ";" not in str(parameter):
+            decoder, encoder = encoder, ""
+        return decoder, encoder
 
     def __str__(self):
         return self.name
@@ -261,8 +274,9 @@ class Encoding(object):
                 except (ValueError, AttributeError):
                     continue
 
-                # An empty pattern can not be substituted
-                if len(tsrc) > 0 and len(tdst) > 0:
+                # An empty pattern can not be substituted, but a pattern
+                # may be substituted by nothing (i.e. removed)
+                if len(tsrc) > 0:
                     src.append(tsrc)
                     dst.append(tdst)
         return [src, dst]
@@ -310,12 +324,10 @@ class Encoding(object):
                 self.dst = self.chain[i + 1][1]
             elif self.code_externalprogram == operation:
                 if self.chain[i + 1] != "":
-                    try:
-                        self.external_decoder, self.external_encoder = self.chain[
-                            i + 1
-                        ].split(";")
-                    except ValueError:
-                        pass
+                    (
+                        self.external_decoder,
+                        self.external_encoder,
+                    ) = self.split_external_programs(self.chain[i + 1])
                 else:
                     self.external_decoder, self.external_encoder = "", ""
             elif self.code_data_whitening == operation:
@@ -688,7 +700,8 @@ class Encoding(object):
 
         # Padding of inpt with zeros to multiple of SRC[0] length (every SRC/DST-length should be the same)
         minimum_item_size = len(src[0])
-        if minimum_item_size == 0:
+        if minimum_item_size == 0 or any(len(item) == 0 for item in src):
+            # e.g. encoding with a pattern that gets removed when decoding
             return [], 1, self.ErrorState.WRONG_INPUT
 
         zero_padding = (

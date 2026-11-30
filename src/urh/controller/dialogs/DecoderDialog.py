@@ -602,7 +602,7 @@ class DecoderDialog(QDialog):
                     else:
                         # Decoder and encoder are separated by the last semicolon,
                         # like the line edits are joined when they get edited
-                        decstr, _, encstr = value.rpartition(";")
+                        decstr, encstr = Encoding.split_external_programs(value)
                         self.ui.external_decoder.setText(decstr)
                         self.ui.external_encoder.setText(encstr)
                 else:

@@ -1886,6 +1886,10 @@ class SignalFrame(QFrame):
         dialog = AdvancedModulationOptionsDialog(
             self.signal.pause_threshold, self.signal.message_length_divisor, parent=self
         )
+        # The message length divisor is only applied to ASK signals
+        dialog.ui.spinBoxMessageLengthDivisor.setEnabled(
+            self.signal.modulation_type == "ASK"
+        )
         dialog.pause_threshold_edited.connect(self.on_pause_threshold_edited)
         dialog.message_length_divisor_edited.connect(
             self.on_message_length_divisor_edited

@@ -112,6 +112,8 @@ class TestAdvancedModulationSettings(QtTestCase):
             exec_mock.assert_called_once()
 
         dialog = signal_frame.get_advanced_modulation_settings_dialog()
+        # The message length divisor has no effect for FSK
+        self.assertFalse(dialog.ui.spinBoxMessageLengthDivisor.isEnabled())
         dialog.ui.spinBoxPauseThreshold.setValue(4)
         dialog.on_accept_clicked()
         self.assertEqual(signal_frame.signal.pause_threshold, 4)

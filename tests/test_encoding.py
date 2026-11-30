@@ -425,7 +425,7 @@ class TestDecoding(unittest.TestCase):
         self.assertEqual(nrz2, nrz2__)
 
     def test_substitution_without_valid_pattern(self):
-        for parameter in (":1;", "1:;", ":;", ";", "", "1:0:1;", "a:b;"):
+        for parameter in (":1;", ":;", ";", "", "1:0:1;", "a:b;"):
             e = Encoding(["test", settings.DECODING_SUBSTITUTION, parameter])
             self.assertEqual(e.src, [], msg=parameter)
             # Nothing to substitute: must not raise
@@ -433,9 +433,34 @@ class TestDecoding(unittest.TestCase):
             e.decode(bits)
             e.encode(bits)
 
-        # Empty patterns are ignored
+        # Patterns without source are ignored
         e = Encoding(["test", settings.DECODING_SUBSTITUTION, ":1;10:0;11:1;"])
         self.assertEqual(e.bit2str(e.decode(e.str2bit("1011"))), "01")
+
+    def test_substitution_with_empty_target(self):
+        # A pattern can be removed when decoding. This can not be reverted.
+        e = Encoding(["test", settings.DECODING_SUBSTITUTION, "10:;01:1;"])
+        self.assertEqual(e.bit2str(e.decode(e.str2bit("100110"))), "1")
+        e.encode(e.str2bit("1"))  # must not raise
+
+    def test_external_program_with_semicolon(self):
+        split = Encoding.split_external_programs
+        self.assertEqual(split("decoder;encoder"), ("decoder", "encoder"))
+        self.assertEqual(split("decoder;"), ("decoder", ""))
+        self.assertEqual(split(";encoder"), ("", "encoder"))
+        self.assertEqual(split("decoder"), ("decoder", ""))
+        self.assertEqual(split(""), ("", ""))
+        self.assertEqual(
+            split("sh -c 'echo 1; echo 0';enc"), ("sh -c 'echo 1; echo 0'", "enc")
+        )
+
+        e = Encoding(["test", settings.DECODING_EXTERNAL, "sh -c 'echo 1; echo 0';"])
+        # The programs the user is asked for are the ones that would be run
+        self.assertEqual(e.external_programs, ["sh -c 'echo 1; echo 0'"])
+        e.external_programs_allowed = False
+        e.decode(e.str2bit("1"))
+        self.assertEqual(e.external_decoder, "sh -c 'echo 1; echo 0'")
+        self.assertEqual(e.external_encoder, "")
 
     def test_cut_with_invalid_cutmark(self):
         e = Encoding(["test", settings.DECODING_CUT, "0;10a"])

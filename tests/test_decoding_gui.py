@@ -238,12 +238,15 @@ class TestDecodingGUI(QtTestCase):
             ui.substitution.setItem(row, 0, QTableWidgetItem(source))
             ui.substitution.setItem(row, 1, QTableWidgetItem(destination))
         self.dialog.handle_substitution_changed()
-        self.assertEqual(self.dialog.e.src, [])
+        # A pattern without source is ignored, one without target gets removed
+        self.assertEqual(self.dialog.e.src, [Encoding().str2bit("10")])
+        self.assertEqual(self.dialog.e.dst, [Encoding().str2bit("")])
 
         ui.substitution.item(0, 0).setText("11")
         self.dialog.handle_substitution_changed()
-        self.assertEqual(self.dialog.e.src, [Encoding().str2bit("11")])
-        self.assertEqual(self.dialog.e.dst, [Encoding().str2bit("1")])
+        self.assertEqual(
+            self.dialog.e.src, [Encoding().str2bit("11"), Encoding().str2bit("10")]
+        )
 
     def test_save_as_existing_decoding(self):
         ui = self.dialog.ui

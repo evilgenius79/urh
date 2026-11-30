@@ -145,6 +145,8 @@ class RTLSDRTCP(Device):
         self.device_number = device_number
         self.socket_is_open = False
         self.success = 0
+        # Default port of rtl_tcp, the user interface sets its own value
+        self.port = 1234
 
     @property
     def receive_process_arguments(self):
@@ -272,6 +274,7 @@ class RTLSDRTCP(Device):
 
     @staticmethod
     def bytes_to_iq(buffer):
-        return np.subtract(np.frombuffer(buffer, dtype=np.int8), 127).reshape(
-            (-1, 2), order="C"
-        )
+        # Unsigned bytes: 0 ... 255 becomes -127 ... 127, see RTLSDR.bytes_to_iq
+        result = np.subtract(np.frombuffer(buffer, dtype=np.int8), 127)
+        result[result == -128] = 127
+        return result.reshape((-1, 2), order="C")

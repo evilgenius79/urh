@@ -497,6 +497,8 @@ class ProtocolAnalyzer(object):
         update_label_ranges=True,
     ):
         removable_msg_indices = []
+        # Messages may share a message type, whose labels must be updated only once
+        updated_message_types = []
 
         for i in range(msg_start, msg_end + 1):
             try:
@@ -504,8 +506,13 @@ class ProtocolAnalyzer(object):
                     start, end, view, 0, decoded, message_indx=i
                 )
                 self.messages[i].clear_decoded_bits()
-                if update_label_ranges:
+                message_type = self.messages[i].message_type
+                if update_label_ranges and not any(
+                    message_type is mt for mt in updated_message_types
+                ):
                     del self.messages[i][bs : be + 1]
+                    # Deleting replaces the labels in the message type
+                    updated_message_types.append(self.messages[i].message_type)
                 else:
                     self.messages[i].delete_range_without_label_range_update(bs, be + 1)
                 if len(self.messages[i]) == 0:
@@ -888,13 +895,17 @@ class ProtocolAnalyzer(object):
 
             return data, pause
 
+        def remove_separators(data: str) -> str:
+            # support common separators, e.g. aa:bb or 1010_1111
+            for separator in ":-,_":
+                data = data.replace(separator, "")
+            return data
+
         def parse_hex(data: str):
-            # support a prefix and common separators, e.g. 0xAABB or aa:bb
+            # support a prefix, e.g. 0xAABB
             hex_str = data.lower()
             if hex_str.startswith("0x"):
                 hex_str = hex_str[2:]
-            for separator in ":-,_":
-                hex_str = hex_str.replace(separator, "")
 
             try:
                 return "".join(hex_lookup[c] for c in hex_str)
@@ -905,6 +916,7 @@ class ProtocolAnalyzer(object):
 
         hex_lookup = {"{0:0x}".format(i): "{0:04b}".format(i) for i in range(16)}
         lines = [parse_line(l) for l in filter(None, map(str.strip, message_strings))]
+        lines = [(remove_separators(data), pause) for data, pause in lines]
 
         if is_hex is None:
             # Bits only consist of zeros and ones, other digits are no bits

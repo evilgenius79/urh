@@ -31,9 +31,13 @@ class TestProtocolFromString(QtTestCase):
         # Digits other than 0 and 1 are no bits
         self.assertEqual(self.__get_bits(["12", "90"]), ["00010010", "10010000"])
         # Prefix and separators
-        for line in ("0xAABB", "aa:bb", "AA-BB", "aa,bb"):
+        for line in ("0xAABB", "aa:bb", "AA-BB", "aa,bb", "0xAA_BB"):
             self.assertEqual(self.__get_bits([line]), ["1010101010111011"], msg=line)
         self.assertEqual(self.__get_bits(["1010"], is_hex=True), ["0001000000010000"])
+
+    def test_bits_with_separators(self):
+        self.assertEqual(self.__get_bits(["1010_1111", "10-10"]), ["10101111", "1010"])
+        self.assertEqual(self.__get_bits(["1,0,1"]), ["101"])
 
     def test_pause(self):
         protocol = ProtocolAnalyzer.get_protocol_from_string(
@@ -209,6 +213,31 @@ class TestProtocolFixes(QtTestCase):
             undo_stack.undo()
             self.assertEqual(get_labels(), [labels, labels], msg="undo")
             self.assertEqual(protocol.plain_bits_str, original_bits)
+
+    def test_delete_bits_of_messages_with_shared_message_type(self):
+        # The labels of a message type must be moved once, not once per message
+        message_type = MessageType("shared")
+        message_type.add_protocol_label(8, 11, name="label")
+        protocol = ProtocolAnalyzer(None)
+        for _ in range(3):
+            protocol.messages.append(Message([1, 0] * 8, 0, message_type))
+
+        undo_stack = QUndoStack()
+        undo_stack.push(DeleteBitsAndPauses(protocol, 0, 2, 0, 3, 0, False))
+        for msg in protocol.messages:
+            self.assertEqual(len(msg), 12)
+            self.assertEqual(
+                [(lbl.name, lbl.start, lbl.end) for lbl in msg.message_type],
+                [("label", 4, 8)],
+            )
+
+        undo_stack.undo()
+        for msg in protocol.messages:
+            self.assertEqual(len(msg), 16)
+            self.assertEqual(
+                [(lbl.name, lbl.start, lbl.end) for lbl in msg.message_type],
+                [("label", 8, 12)],
+            )
 
     def test_convert_index_between_hex_and_ascii(self):
         message = Message([1, 0] * 32, 0, MessageType("test"))

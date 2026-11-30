@@ -187,7 +187,12 @@ def detect_modulation(data: np.ndarray, wavelet_scale=4, median_filter_order=11)
             # The amplitude is modulated
             return "OOK"
 
-        return "FSK" if __has_multiple_frequencies(data) else "OOK"
+        # Only frequencies of similar strength count here: A constant offset or the
+        # sidebands of an amplitude modulation are no second frequency.
+        if __has_multiple_frequencies(data, min_relative_magnitude=0.3, ignore_dc=True):
+            return "FSK"
+        else:
+            return "OOK"
 
     if var_mag > 1.5 * var_norm_mag:
         # ASK or QAM
@@ -203,19 +208,31 @@ def detect_modulation(data: np.ndarray, wavelet_scale=4, median_filter_order=11)
             return "FSK" if __has_multiple_frequencies(data) else "OOK"
 
 
-def __has_multiple_frequencies(data: np.ndarray) -> bool:
+def __has_multiple_frequencies(
+    data: np.ndarray, min_relative_magnitude=0.0, ignore_dc=False
+) -> bool:
     """
     Check if there are at least two peaks in the spectrum of the given signal
+
+    :param min_relative_magnitude: minimum magnitude of the second peak
+                                   relative to the highest peak
+    :param ignore_dc: do not take a constant offset of the signal for a frequency
     """
     fft = np.fft.fft(data[0 : 2 ** int(np.log2(len(data)))])
     fft = np.abs(np.fft.fftshift(fft))
+    dc_index = len(fft) // 2
+    if ignore_dc and abs(int(np.argmax(fft)) - dc_index) > 2:
+        # The signal itself is not at zero frequency, so this is an offset
+        fft[max(0, dc_index - 2) : dc_index + 3] = 0
     ten_greatest_indices = np.argsort(fft)[::-1][0:10]
     greatest_index = ten_greatest_indices[0]
     min_distance = 10
     min_freq = 100  # 100 seems to be magnitude of noise frequency
 
+    min_magnitude = max(min_freq, min_relative_magnitude * fft[greatest_index])
+
     return any(
-        abs(i - greatest_index) >= min_distance and fft[i] >= min_freq
+        abs(i - greatest_index) >= min_distance and fft[i] >= min_magnitude
         for i in ten_greatest_indices
     )
 
