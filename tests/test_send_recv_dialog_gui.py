@@ -649,3 +649,25 @@ class TestSendRecvDialog(QtTestCase):
         self.assertEqual(dialog.device.device_number, 0)
 
         dialog.close()
+
+    def test_sdrplay_if_frequency_label(self):
+        # For SDRPlay the "IF Gain" setting selects the intermediate frequency
+        dialog = self.__get_recv_dialog()
+        widget = dialog.device_settings_widget
+        default_text = widget.ui.labelIFGain.text()
+        default_tooltip = widget.ui.sliderIFGain.toolTip()
+        self.assertEqual(default_text, "IF Gain:")
+
+        widget.set_device_ui_items_visibility("SDRPlay")
+        self.assertEqual(widget.ui.labelIFGain.text(), "IF Frequency (kHz):")
+        for element in (widget.ui.labelIFGain, widget.ui.sliderIFGain):
+            self.assertIn("intermediate frequency", element.toolTip())
+            self.assertNotIn("Gain", element.toolTip())
+        self.assertEqual(widget.ui.spinBoxIFGain.minimum(), 0)
+        self.assertEqual(widget.ui.spinBoxIFGain.maximum(), 2048)
+        # Gain is still a gain
+        self.assertEqual(widget.ui.labelGain.text(), "Gain:")
+
+        widget.set_device_ui_items_visibility("HackRF")
+        self.assertEqual(widget.ui.labelIFGain.text(), default_text)
+        self.assertEqual(widget.ui.sliderIFGain.toolTip(), default_tooltip)

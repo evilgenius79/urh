@@ -143,6 +143,11 @@ DEVICE_CONFIG["SDRPlay"] = {
     "bandwidth": [0, 200e3, 300e3, 600e3, 1536e3, 5000e3, 6000e3, 7000e3, 8000e3],
     "rx_rf_gain": list(range(20, 60)),
     "rx_if_gain": [0, 450, 1620, 2048],
+    # This setting is no gain for SDRPlay: It selects the intermediate frequency
+    # (IF mode) of the device, see https://github.com/jopohl/urh/issues/1073
+    "rx_if_gain_label": "IF Frequency (kHz):",
+    "rx_if_gain_tooltip": "The intermediate frequency (IF) the SDRPlay "
+    "uses internally in kHz. Zero means that no IF is used (Zero IF mode).",
     "rx_antenna": ["Antenna A", "Antenna B", "Hi-Z"],
     "rx_antenna_default_index": 0,
 }

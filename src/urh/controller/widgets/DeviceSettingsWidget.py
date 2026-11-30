@@ -34,6 +34,18 @@ class DeviceSettingsWidget(QWidget):
         self.ui = Ui_FormDeviceSettings()
         self.ui.setupUi(self)
 
+        # Label and tooltips of the gain settings as they are designed
+        self.default_gain_texts = {
+            ui_element: (
+                getattr(self.ui, "label" + ui_element).text(),
+                [
+                    getattr(self.ui, widget + ui_element).toolTip()
+                    for widget in ("label", "spinBox", "slider")
+                ],
+            )
+            for ui_element in ("Gain", "IFGain", "BasebandGain")
+        }
+
         self.__device = None  # type: VirtualDevice
 
         self.is_tx = is_tx
@@ -361,10 +373,19 @@ class DeviceSettingsWidget(QWidget):
             prefix + "baseband_gain": "BasebandGain",
         }
         for conf_key, ui_element in key_ui_gain_map.items():
-            getattr(self.ui, "label" + ui_element).setVisible(conf_key in conf)
+            label = getattr(self.ui, "label" + ui_element)  # type: QLabel
+            label.setVisible(conf_key in conf)
 
             spinbox = getattr(self.ui, "spinBox" + ui_element)  # type: QSpinBox
             slider = getattr(self.ui, "slider" + ui_element)  # type: QSlider
+
+            # A device may use a setting for something else than the other devices
+            default_text, default_tooltips = self.default_gain_texts[ui_element]
+            label.setText(conf.get(conf_key + "_label", default_text))
+            for widget, default_tooltip in zip(
+                (label, spinbox, slider), default_tooltips
+            ):
+                widget.setToolTip(conf.get(conf_key + "_tooltip", default_tooltip))
 
             if conf_key in conf:
                 gain_values = conf[conf_key]
