@@ -111,21 +111,21 @@ class ReceiveDialog(SendRecvDialog):
         timestamp_str = datetime.fromtimestamp(dev.data_timestamp).strftime(
             "%Y%m%d_%H%M%S"
         )
-        initial_name = "{0}-{1}-{2}Hz-{3}Sps".format(
-            dev.name, timestamp_str, big_val(dev.frequency), big_val(dev.sample_rate)
+        # Devices that can not be tuned, like a sound card or the Network SDR,
+        # have no center frequency (and the Network SDR has no bandwidth either)
+        device_conf = config.DEVICE_CONFIG.get(
+            dev.name, config.DEVICE_CONFIG["Fallback"]
         )
-
-        if dev.bandwidth_is_adjustable:
+        initial_name = "{0}-{1}".format(dev.name, timestamp_str)
+        if "center_freq" in device_conf:
+            initial_name += "-{}Hz".format(big_val(dev.frequency))
+        initial_name += "-{}Sps".format(big_val(dev.sample_rate))
+        if "bandwidth" in device_conf and dev.bandwidth_is_adjustable:
             initial_name += "-{}Hz".format(big_val(dev.bandwidth))
 
         initial_name = initial_name.replace(
             Formatter.local_decimal_seperator(), "_"
         ).replace("_000", "")
-
-        # Devices that can not be tuned, like a sound card, have no center frequency
-        device_conf = config.DEVICE_CONFIG.get(
-            dev.name, config.DEVICE_CONFIG["Fallback"]
-        )
         filename = FileOperator.ask_signal_file_name_and_save(
             initial_name,
             data,

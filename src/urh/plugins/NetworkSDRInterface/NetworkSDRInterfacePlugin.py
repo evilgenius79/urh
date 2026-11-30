@@ -399,6 +399,7 @@ class NetworkSDRInterfacePlugin(SDRPlugin):
 
     def start_raw_sending_thread(self):
         self.__sending_interrupt_requested = False
+        self.current_sent_sample = 0
         if self.sending_is_continuous:
             self.sending_thread = threading.Thread(
                 target=self.send_raw_data_continuously,

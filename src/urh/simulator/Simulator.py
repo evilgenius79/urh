@@ -1,5 +1,6 @@
 import array
 import datetime
+import random
 import re
 import threading
 import time
@@ -108,6 +109,8 @@ class Simulator(QObject):
             self.sniffer.sniff()
 
         if self.sender:
+            # drop data a previous (aborted) run left behind
+            self.sender.ringbuffer.pop(-1)
             self.sender.start()
 
         self._start_simulation_thread()
@@ -376,7 +379,21 @@ class Simulator(QObject):
             if self.do_restart:
                 self.restart()
 
+        self.__wait_until_sent()
         self.stop(msg="Finished")
+
+    def __wait_until_sent(self, timeout=10.0):
+        # Do not stop the TX device before the pushed messages left the buffer
+        if self.sender is None or not self.is_simulating:
+            return
+        end = time.time() + timeout
+        while (
+            not self.sender.ringbuffer.is_empty
+            and not self.fatal_device_error_occurred
+            and not self._stop_requested
+            and time.time() < end
+        ):
+            time.sleep(0.01)
 
     def process_message(self):
         assert isinstance(self.current_item, SimulatorMessage)
@@ -646,8 +663,12 @@ class Simulator(QObject):
                     else template_msg.destination
                 )
 
-                if template_msg.destination.simulate:
-                    direction = "->" if template_msg.source.simulate else "<-"
+                if template_msg.destination and template_msg.destination.simulate:
+                    direction = (
+                        "->"
+                        if template_msg.source and template_msg.source.simulate
+                        else "<-"
+                    )
                     transcript += "\n" + direction + new_message.plain_bits_str + "\n"
 
                 cmd = self.__fill_counter_values(lbl.external_program)
@@ -672,7 +693,7 @@ class Simulator(QObject):
                 continue
             elif lbl.value_type_index == 4:
                 # random value
-                result = numpy.random.randint(lbl.random_min, lbl.random_max + 1)
+                result = random.randint(lbl.random_min, lbl.random_max)
             else:
                 continue
 
@@ -682,16 +703,19 @@ class Simulator(QObject):
 
     @staticmethod
     def set_label_value(message, label, decimal_value: int):
-        lbl_len = label.end - label.start
-        f_string = "{0:0" + str(lbl_len) + "b}"
-        bits = f_string.format(decimal_value)
-
-        if len(bits) > lbl_len:
+        lbl_len = min(label.end, len(message)) - label.start
+        if lbl_len <= 0:
+            return
+        value = int(decimal_value)
+        if value < 0 or value >= 2**lbl_len:
             logger.warning(
-                "Value {0} too big for label {1}, bits truncated".format(
-                    decimal_value, label.name
+                "Value {0} does not fit label {1}, using it modulo 2^{2}".format(
+                    decimal_value, label.name, lbl_len
                 )
             )
+            value %= 2**lbl_len
+        f_string = "{0:0" + str(lbl_len) + "b}"
+        bits = f_string.format(value)
 
         for i in range(lbl_len):
             message[label.start + i] = bool(int(bits[i]))

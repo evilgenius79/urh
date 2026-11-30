@@ -458,8 +458,12 @@ class MainController(QMainWindow):
         ):
             sig_frame.ui.stackedWidget.setCurrentWidget(sig_frame.ui.pageLoading)
             QApplication.processEvents()
-            if not signal.already_demodulated:
-                signal.auto_detect(detect_modulation=True, detect_noise=False)
+            try:
+                if not signal.already_demodulated:
+                    signal.auto_detect(detect_modulation=True, detect_noise=False)
+            except Exception as e:
+                # The signal stays usable with its default parameters
+                logger.exception(e)
             sig_frame.ui.stackedWidget.setCurrentWidget(sig_frame.ui.pageSignal)
 
         signal.blockSignals(False)
@@ -1031,9 +1035,7 @@ class MainController(QMainWindow):
         if self.sender().committed:
             if self.sender().new_project:
                 self.close_project()
-                self.project_manager.from_dialog(self.sender())
-            else:
-                self.project_manager.project_updated.emit()
+            self.project_manager.from_dialog(self.sender())
 
     @pyqtSlot()
     def on_open_file_action_triggered(self):

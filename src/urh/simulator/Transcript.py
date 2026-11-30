@@ -39,7 +39,10 @@ class Transcript(object):
                 data = msg.plain_bits_str if use_bit else msg.plain_hex_str
                 result.append(
                     self.FORMAT.format(
-                        msg_index, source.shortname, destination.shortname, data
+                        msg_index,
+                        source.shortname if source else "?",
+                        destination.shortname if destination else "?",
+                        data,
                     )
                 )
 

@@ -232,6 +232,9 @@ class SimulatorConfiguration(QObject):
                 while (
                     isinstance(current_msg.next_sibling(), SimulatorMessage)
                     and current_item.plain_bits == current_msg.next_sibling().plain_bits
+                    and current_item.source == current_msg.next_sibling().source
+                    and current_item.destination
+                    == current_msg.next_sibling().destination
                 ):
                     repeat_counter += 1
                     current_msg = current_msg.next_sibling()

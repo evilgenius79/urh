@@ -2,7 +2,7 @@ import math
 
 from PyQt6.QtCore import Qt, pyqtSlot
 from PyQt6.QtGui import QCloseEvent
-from PyQt6.QtWidgets import QDialog, QInputDialog
+from PyQt6.QtWidgets import QDialog, QInputDialog, QMessageBox
 
 from urh import settings
 from urh.models.FuzzingTableModel import FuzzingTableModel
@@ -12,6 +12,8 @@ from urh.ui.ui_fuzzing import Ui_FuzzingDialog
 
 
 class FuzzingDialog(QDialog):
+    MAX_VALUES_WITHOUT_CONFIRMATION = 100000
+
     def __init__(
         self,
         protocol: ProtocolAnalyzerContainer,
@@ -191,6 +193,8 @@ class FuzzingDialog(QDialog):
 
     @pyqtSlot(int)
     def on_fuzzing_start_changed(self, value: int):
+        if self.current_label is None:
+            return
         self.ui.spinBoxFuzzingEnd.setMinimum(self.ui.spinBoxFuzzingStart.value())
         new_start = self.message.convert_index(value - 1, self.proto_view, 0, False)[0]
         self.current_label.start = new_start
@@ -201,6 +205,8 @@ class FuzzingDialog(QDialog):
 
     @pyqtSlot(int)
     def on_fuzzing_end_changed(self, value: int):
+        if self.current_label is None:
+            return
         self.ui.spinBoxFuzzingStart.setMaximum(self.ui.spinBoxFuzzingEnd.value())
         new_end = (
             self.message.convert_index(value - 1, self.proto_view, 0, False)[1] + 1
@@ -218,12 +224,20 @@ class FuzzingDialog(QDialog):
         self.update_message_data_string()
         self.ui.tblFuzzingValues.resize_me()
 
-        self.ui.spinBoxFuzzingStart.blockSignals(True)
-        self.ui.spinBoxFuzzingStart.setValue(self.current_label_start + 1)
-        self.ui.spinBoxFuzzingStart.blockSignals(False)
+        if self.current_label is None:
+            return
 
+        start, end = self.current_label_start + 1, self.current_label_end
+        self.ui.spinBoxFuzzingStart.blockSignals(True)
         self.ui.spinBoxFuzzingEnd.blockSignals(True)
-        self.ui.spinBoxFuzzingEnd.setValue(self.current_label_end)
+        # The limits belong to the previously shown label
+        self.ui.spinBoxFuzzingStart.setMaximum(self.ui.spinBoxFuzzingEnd.maximum())
+        self.ui.spinBoxFuzzingEnd.setMinimum(1)
+        self.ui.spinBoxFuzzingStart.setValue(start)
+        self.ui.spinBoxFuzzingEnd.setValue(end)
+        self.ui.spinBoxFuzzingStart.setMaximum(max(start, end))
+        self.ui.spinBoxFuzzingEnd.setMinimum(min(start, end))
+        self.ui.spinBoxFuzzingStart.blockSignals(False)
         self.ui.spinBoxFuzzingEnd.blockSignals(False)
 
     @pyqtSlot()
@@ -352,7 +366,23 @@ class FuzzingDialog(QDialog):
     def __add_fuzzing_range(self):
         start = self.ui.sBAddRangeStart.value()
         end = self.ui.sBAddRangeEnd.value()
-        step = self.ui.sBAddRangeStep.value()
+        step = max(1, self.ui.sBAddRangeStep.value())
+        num_values = len(range(start, end + 1, step))
+        if num_values > self.MAX_VALUES_WITHOUT_CONFIRMATION:
+            # Every value is kept in memory as a bit string and added in the GUI
+            # thread, the default range of a 32 bit label would need hours
+            reply = QMessageBox.question(
+                self,
+                self.tr("Add fuzzing values"),
+                self.tr(
+                    "This adds {0:,} fuzzing values, which may take very long "
+                    "and need a lot of memory. Do you want to continue?"
+                ).format(num_values),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                return
         self.fuzz_table_model.add_range(start, end + 1, step)
 
     def __add_fuzzing_boundaries(self):
@@ -396,9 +426,26 @@ class FuzzingDialog(QDialog):
         self.ui.comboBoxFuzzingLabel.blockSignals(True)
         self.ui.comboBoxFuzzingLabel.clear()
 
-        if len(self.message.message_type) == 0:
+        has_labels = len(self.message.message_type) > 0
+        for widget in (
+            self.ui.spinBoxFuzzingStart,
+            self.ui.spinBoxFuzzingEnd,
+            self.ui.tblFuzzingValues,
+            self.ui.btnAddRow,
+            self.ui.btnDelRow,
+            self.ui.btnRepeatValues,
+            self.ui.btnAddFuzzingValues,
+        ):
+            widget.setEnabled(has_labels)
+
+        if not has_labels:
+            self.ui.comboBoxFuzzingLabel.blockSignals(False)
             self.ui.comboBoxFuzzingLabel.setDisabled(True)
+            self.fuzz_table_model.fuzzing_label = None
+            self.fuzz_table_model.update()
             return
+
+        sel_label_ind = max(sel_label_ind, 0)
 
         self.ui.comboBoxFuzzingLabel.addItems(
             [lbl.name for lbl in self.message.message_type]
@@ -410,9 +457,9 @@ class FuzzingDialog(QDialog):
         else:
             self.ui.comboBoxFuzzingLabel.setCurrentIndex(0)
 
-        self.fuzz_table_model.fuzzing_label = self.current_label
-        self.fuzz_table_model.update()
-        self.update_message_data_string()
+        self.on_combo_box_fuzzing_label_current_index_changed(
+            self.ui.comboBoxFuzzingLabel.currentIndex()
+        )
 
     @pyqtSlot()
     def on_btn_repeat_values_clicked(self):

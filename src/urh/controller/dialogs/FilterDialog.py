@@ -69,7 +69,8 @@ class FilterDialog(QDialog):
                     self.error_message = "Error casting taps:\n" + str(e)
                     return None
 
-            except SyntaxError as e:
+            except Exception as e:
+                # eval raises anything, e.g. a NameError or a ZeroDivisionError
                 self.error_message = "Error parsing taps:\n" + str(e)
                 return None
 
@@ -106,5 +107,8 @@ class FilterDialog(QDialog):
     @pyqtSlot()
     def on_accept_clicked(self):
         dsp_filter = self.build_filter()
+        if dsp_filter is None:
+            self.set_error_status()
+            return
         self.filter_accepted.emit(dsp_filter)
         self.accept()

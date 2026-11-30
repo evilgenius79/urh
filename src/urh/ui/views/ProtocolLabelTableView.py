@@ -22,7 +22,7 @@ class ProtocolLabelTableView(QTableView):
 
     @property
     def selected_rows(self) -> list:
-        return [i.row() for i in self.selectedIndexes()]
+        return sorted({i.row() for i in self.selectedIndexes()})
 
     def model(self) -> PLabelTableModel:
         return super().model()

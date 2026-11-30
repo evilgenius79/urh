@@ -696,8 +696,13 @@ class ModulatorDialog(QDialog):
     @pyqtSlot()
     def on_remove_modulator_clicked(self):
         index = self.ui.comboBoxCustomModulations.currentIndex()
+        # Remove the modulator first: Removing the item changes the current index and
+        # the UI gets updated for the modulator at this index
+        del self.modulators[index]
+        self.ui.comboBoxCustomModulations.blockSignals(True)
         self.ui.comboBoxCustomModulations.removeItem(index)
-        self.modulators.remove(self.modulators[index])
+        self.ui.comboBoxCustomModulations.blockSignals(False)
+        self.on_custom_modulation_index_changed()
 
         if len(self.modulators) == 1:
             self.ui.btnRemoveModulation.setDisabled(True)

@@ -56,6 +56,9 @@ class ContinuousSendDialog(SendDialog):
 
     def create_connects(self):
         SendRecvDialog.create_connects(self)
+        self.device_settings_widget.ui.spinBoxNRepeat.editingFinished.connect(
+            self.on_num_repeats_changed
+        )
 
     def _update_send_indicator(self, width: int):
         pass
@@ -105,7 +108,6 @@ class ContinuousSendDialog(SendDialog):
 
     @pyqtSlot()
     def on_num_repeats_changed(self):
-        super().on_num_repeats_changed()
         self.continuous_modulator.num_repeats = (
             self.device_settings_widget.ui.spinBoxNRepeat.value()
         )

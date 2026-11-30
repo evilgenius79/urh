@@ -67,7 +67,7 @@ class CSVImportDialog(QDialog):
 
         enable = util.file_can_be_opened(filename)
         if enable:
-            with open(self.filename, encoding="utf-8-sig") as f:
+            with open(self.filename, encoding="utf-8-sig", errors="replace") as f:
                 lines = []
                 for i, line in enumerate(f):
                     if i >= self.PREVIEW_ROWS:
@@ -96,7 +96,7 @@ class CSVImportDialog(QDialog):
 
         self.ui.tableWidgetPreview.setRowCount(self.PREVIEW_ROWS)
 
-        with open(self.filename, encoding="utf-8-sig") as f:
+        with open(self.filename, encoding="utf-8-sig", errors="replace") as f:
             csv_reader = csv.reader(
                 f, delimiter=self.ui.comboBoxCSVSeparator.currentText()
             )
@@ -159,7 +159,7 @@ class CSVImportDialog(QDialog):
     ):
         iq_data = []
         timestamps = [] if t_data_col > -1 else None
-        with open(filename, encoding="utf-8-sig") as f:
+        with open(filename, encoding="utf-8-sig", errors="replace") as f:
             csv_reader = csv.reader(f, delimiter=separator)
             for line in csv_reader:
                 parsed = CSVImportDialog.parse_csv_line(
@@ -174,7 +174,13 @@ class CSVImportDialog(QDialog):
 
         iq_data = np.asarray(iq_data, dtype=np.complex64)
         sample_rate = CSVImportDialog.estimate_sample_rate(timestamps)
-        return iq_data / abs(iq_data.max()), sample_rate
+        if len(iq_data) == 0:
+            raise ValueError("The file contains no rows with numeric I/Q data.")
+
+        maximum = np.abs(iq_data).max()
+        if maximum > 0 and np.isfinite(maximum):
+            iq_data = iq_data / maximum
+        return iq_data, sample_rate
 
     @staticmethod
     def estimate_sample_rate(timestamps):
@@ -188,7 +194,8 @@ class CSVImportDialog(QDialog):
             durations.append(abs(timestamp - previous_timestamp))
             previous_timestamp = timestamp
 
-        return 1 / (sum(durations) / len(durations))
+        mean_duration = sum(durations) / len(durations)
+        return 1 / mean_duration if mean_duration > 0 else None
 
     @pyqtSlot()
     def on_line_edit_filename_editing_finished(self):
@@ -242,7 +249,14 @@ class CSVImportDialog(QDialog):
     @pyqtSlot()
     def on_accepted(self):
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            self.__import_data()
+        except (OSError, ValueError) as e:
+            Errors.generic_error("Could not import CSV file", str(e))
+        finally:
+            QApplication.restoreOverrideCursor()
 
+    def __import_data(self):
         iq_data, sample_rate = self.parse_csv_file(
             self.filename,
             self.ui.comboBoxCSVSeparator.currentText(),
@@ -251,7 +265,9 @@ class CSVImportDialog(QDialog):
             self.ui.spinBoxTimestampColumn.value() - 1,
         )
 
-        target_filename = self.filename.rstrip(".csv")
+        target_filename = self.filename
+        if target_filename.lower().endswith(".csv"):
+            target_filename = target_filename[: -len(".csv")]
         if os.path.exists(target_filename + ".complex"):
             i = 1
             while os.path.exists(target_filename + "_" + str(i) + ".complex"):
@@ -267,7 +283,6 @@ class CSVImportDialog(QDialog):
         self.data_imported.emit(
             target_filename, sample_rate if sample_rate is not None else 0
         )
-        QApplication.restoreOverrideCursor()
 
 
 if __name__ == "__main__":

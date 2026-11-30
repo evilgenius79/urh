@@ -884,7 +884,7 @@ class SignalFrame(QFrame):
                 self.unsetCursor()
             except Exception as e:
                 QMessageBox.critical(
-                    self, self.tr("Error exporting demodulated data"), e.args[0]
+                    self, self.tr("Error exporting demodulated data"), str(e)
                 )
 
     def draw_signal(self, full_signal=False):

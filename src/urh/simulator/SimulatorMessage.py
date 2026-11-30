@@ -116,7 +116,7 @@ class SimulatorMessage(Message, SimulatorItem):
         destination = Participant.find_matching(
             tag.get("destination_id", ""), participants
         )
-        return SimulatorMessage(
+        result = SimulatorMessage(
             destination,
             msg.plain_bits,
             msg.pause,
@@ -125,3 +125,6 @@ class SimulatorMessage(Message, SimulatorItem):
             msg.participant,
             timestamp=msg.timestamp,
         )
+        result.modulator_index = msg.modulator_index
+        result.repeat = max(1, Formatter.str2val(tag.get("repeat", "1"), int, 1))
+        return result

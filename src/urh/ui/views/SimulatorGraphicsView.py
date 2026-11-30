@@ -88,6 +88,7 @@ class SimulatorGraphicsView(QGraphicsView):
     def add_empty_message(self, num_bits):
         if hasattr(self.sender(), "data") and self.sender().data():
             message_type = self.sender().data()
+            num_bits = max([num_bits] + [lbl.end for lbl in message_type])
         else:
             message_type = MessageType("Default")
         ref_item = self.context_menu_item
@@ -460,6 +461,8 @@ class SimulatorGraphicsView(QGraphicsView):
             assert isinstance(item, GraphicsItem)
             parent = item.model_item.parent()
             pos = parent.child_count() if parent is not None else 0
-            self.scene().simulator_config.add_items(
-                [copy.deepcopy(item.model_item)], pos, parent
-            )
+            config = self.scene().simulator_config
+            # participants are shared and the rest of the tree must not be copied
+            memo = {id(p): p for p in config.participants}
+            memo[id(parent)] = None  # the copy gets its parent in add_items
+            config.add_items([copy.deepcopy(item.model_item, memo)], pos, parent)

@@ -141,13 +141,13 @@ class SendDialog(SendRecvDialog):
 
                 self.scene_manager.signal.save_as(filename)
             except Exception as e:
-                QMessageBox.critical(self, self.tr("Error saving signal"), e.args[0])
+                QMessageBox.critical(self, self.tr("Error saving signal"), str(e))
 
     @pyqtSlot()
     def on_signal_data_edited(self):
         signal = self.scene_manager.signal
         self.ui.progressBarSample.setMaximum(signal.num_samples)
-        self.device.samples_to_send = signal.iq_array.data
+        self.device.samples_to_send = signal.iq_array
         self.scene_manager.init_scene()
         self.ui.graphicsViewSend.redraw_view()
 

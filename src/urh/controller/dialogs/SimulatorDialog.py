@@ -384,7 +384,7 @@ class SimulatorDialog(QDialog):
             with open(str(file_path[0]), "w") as f:
                 f.write(log_string)
         except Exception as e:
-            QMessageBox.critical(self, "Error saving log", e.args[0])
+            QMessageBox.critical(self, "Error saving log", str(e))
 
     @pyqtSlot()
     def on_btn_save_transcript_clicked(self):
@@ -401,7 +401,7 @@ class SimulatorDialog(QDialog):
             with open(str(file_path[0]), "w") as f:
                 f.write(transcript)
         except Exception as e:
-            QMessageBox.critical(self, "Error saving transcript", e.args[0])
+            QMessageBox.critical(self, "Error saving transcript", str(e))
 
     @pyqtSlot()
     def on_btn_start_stop_clicked(self):
