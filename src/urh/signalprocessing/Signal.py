@@ -68,6 +68,9 @@ class Signal(QObject):
 
         self.wav_mode = filename.endswith(".wav")
         self.flipper_raw_mode = filename.endswith(".sub")
+        # Frequency (Hz) and preset from the header of a loaded Flipper file
+        self.flipper_frequency = None
+        self.flipper_preset = None
         self.__changed = False
         if modulation is None:
             modulation = "FSK"
@@ -173,13 +176,25 @@ class Signal(QObject):
         self.sample_rate = sample_rate
 
     def __load_sub_file(self, filename: str):
-        # Flipper RAW file format (OOK): space separated values, number of samples above (positive value -> 1)
+        # Flipper RAW file format (OOK): space separated values, number of microseconds above (positive value -> 1)
         # or below (negative value -> 0) center
         params = {"min": 0, "max": 255, "fmt": np.uint8}
         params["center"] = (params["min"] + params["max"]) / 2
         arr = []
         with open(filename, "r") as subfile:
             for line in subfile:
+                key, _, value = line.partition(":")
+                if key == "Frequency":
+                    try:
+                        self.flipper_frequency = int(value)
+                    except ValueError:
+                        pass
+                elif key == "Preset":
+                    self.flipper_preset = value.strip()
+                elif key.startswith("Custom_preset_") and self.flipper_preset:
+                    # Data of a custom preset belongs to the preset
+                    self.flipper_preset += "\n" + line.strip()
+
                 dataline = re.match(r"RAW_Data:\s*([-0-9 ]+)\s*$", line)
                 if dataline:
                     values = dataline[1].strip().split(" ")
@@ -203,6 +218,9 @@ class Signal(QObject):
             1 / params["max"], np.subtract(arr, params["center"])
         )
         self.__already_demodulated = True
+
+        # One sample per microsecond was created
+        self.sample_rate = 1e6
 
     def __load_compressed_complex(self, filename: str):
         obj = tarfile.open(filename, "r")
@@ -523,6 +541,8 @@ class Signal(QObject):
         new_signal.__center = self.center
         new_signal.wav_mode = self.wav_mode
         new_signal.flipper_raw_mode = self.flipper_raw_mode
+        new_signal.flipper_frequency = self.flipper_frequency
+        new_signal.flipper_preset = self.flipper_preset
         new_signal.__already_demodulated = self.__already_demodulated
         new_signal.changed = True
         new_signal.sample_rate = self.sample_rate

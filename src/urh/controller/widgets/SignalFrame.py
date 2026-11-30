@@ -591,6 +591,13 @@ class SignalFrame(QFrame):
         else:
             self.save_signal_as()
 
+    def __get_flipper_frequency(self):
+        # Frequency for saving as Flipper Zero file: A signal only knows
+        # its frequency when it was loaded from such a file
+        if self.signal.flipper_frequency is not None:
+            return self.signal.flipper_frequency
+        return self.project_manager.device_conf["frequency"]
+
     def save_signal_as(self):
         try:
             FileOperator.ask_signal_file_name_and_save(
@@ -598,6 +605,8 @@ class SignalFrame(QFrame):
                 self.signal.iq_array,
                 self.signal.sample_rate,
                 self.signal.wav_mode,
+                frequency=self.__get_flipper_frequency(),
+                preset=self.signal.flipper_preset,
             )
         except Exception as e:
             Errors.exception(e)
@@ -616,14 +625,25 @@ class SignalFrame(QFrame):
             try:
                 self.setCursor(Qt.CursorShape.WaitCursor)
                 data = self.signal.qad
-                if filename.endswith(".wav") or filename.endswith(".sub"):
+                if filename.endswith(".wav"):
                     data = self.signal.qad.astype(np.float32)
                     data /= np.max(np.abs(data))
+                elif filename.endswith(".sub"):
+                    # Flipper Zero files know two levels only: above or below center
+                    data = FileOperator.get_binary_levels(
+                        self.signal.qad,
+                        self.signal.center,
+                        self.signal.tolerance,
+                        self.signal.modulation_type,
+                        self.signal.samples_per_symbol,
+                    )
                 FileOperator.save_data(
                     IQArray(data, skip_conversion=True),
                     filename,
                     self.signal.sample_rate,
                     num_channels=1,
+                    frequency=self.__get_flipper_frequency(),
+                    preset=self.signal.flipper_preset,
                 )
                 self.unsetCursor()
             except Exception as e:

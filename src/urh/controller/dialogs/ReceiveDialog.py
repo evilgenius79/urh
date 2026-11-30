@@ -122,7 +122,11 @@ class ReceiveDialog(SendRecvDialog):
         ).replace("_000", "")
 
         filename = FileOperator.ask_signal_file_name_and_save(
-            initial_name, data, sample_rate=dev.sample_rate, parent=self
+            initial_name,
+            data,
+            sample_rate=dev.sample_rate,
+            parent=self,
+            frequency=dev.frequency,
         )
         self.already_saved = True
         if filename is not None and filename not in (

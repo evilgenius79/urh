@@ -481,7 +481,11 @@ class GeneratorTabController(QWidget):
                 logger.exception(e)
                 sample_rate = 1e6
             FileOperator.ask_signal_file_name_and_save(
-                "generated", modulated_samples, sample_rate=sample_rate, parent=self
+                "generated",
+                modulated_samples,
+                sample_rate=sample_rate,
+                parent=self,
+                frequency=self.project_manager.device_conf["frequency"],
             )
         except Exception as e:
             Errors.exception(e)

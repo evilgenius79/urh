@@ -1,3 +1,4 @@
+import itertools
 import os
 import sys
 import time
@@ -10,6 +11,7 @@ from PyQt6.QtCore import pyqtSignal
 
 from urh import settings
 from urh.plugins.Plugin import SDRPlugin
+from urh.signalprocessing.IQArray import IQArray
 from urh.signalprocessing.Message import Message
 from urh.util.Errors import Errors
 from urh.util.Logger import logger
@@ -18,10 +20,6 @@ from urh.util.Logger import logger
 class FlipperZeroSubPlugin(SDRPlugin):
     def __init__(self):
         super().__init__(name="FlipperZeroSub")
-        self.filetype = "Flipper SubGhz RAW File"
-        self.version = 1
-        self.protocol = "RAW"
-        self.max_values_per_line = 512
 
     def getFuriHalString(self, modulation_type, given_bandwidth_deviation=0):
         if modulation_type == "ASK":
@@ -63,52 +61,31 @@ class FlipperZeroSubPlugin(SDRPlugin):
             logger.debug("Empty signal!")
             return False
 
-        # Open file "filename" for write
-        try:
-            file = open(filename, "w")
-        except OSError as e:
-            logger.debug(f"Could not open {filename} for writing: {e}", file=sys.stderr)
-            return False
-
         # Get Flipper Zero FuriHal Preset and its datarate
         frequency = int(project_manager.device_conf["frequency"])
-        # samplerate = sample_rates[0]
-        samples_per_symbol = messages[0].samples_per_symbol
         preset, bandwidth_deviation = self.getFuriHalString(
             modulators[messages[0].modulator_index].modulation_type, 1000
         )  # TODO: last parameter is bandwidth/deviation of preset profile. Hardcoded to 1000 until it becomes clear how to find the value from signal data properly
 
-        # Write Flipper Zero SubGHz protocol header
-        file.write(f"Filetype: {self.filetype}\n")
-        file.write(f"Version: {self.version}\n")
-        file.write(f"Frequency: {frequency}\n")
-        file.write(f"Preset: {preset}\n")
-        file.write(f"Protocol: {self.protocol}")
-
-        # Create signal
+        # Create signal: durations in microseconds, positive for 1 and negative for 0.
+        # Like for sending with a SDR, the encoded bits are used and the timing is given
+        # by symbol length and sample rate of the modulator of the message
         signal = []
-        for msg in messages:
-            current_value = msg[0]
-            current_count = 0
-            for bit in msg:
-                if bit == current_value:
-                    current_count += 1
-                else:
-                    # Append to signal when bit changes
-                    signal.append(
-                        current_count if current_value == 1 else -current_count
-                    )
-                    current_count = 1
-                    current_value = bit
-            # Last pulse
-            signal.append(current_count if current_value == 1 else -current_count)
+        for msg, sample_rate in zip(messages, sample_rates):
+            symbol_duration = (
+                1e6 * modulators[msg.modulator_index].samples_per_symbol / sample_rate
+            )
+            for bit, bits in itertools.groupby(msg.encoded_bits):
+                duration = len(list(bits)) * symbol_duration
+                signal.append(duration if bit == 1 else -duration)
+            # Pause after message
+            signal.append(-1e6 * msg.pause / sample_rate)
 
-        # Write signal
-        sps = messages[0].samples_per_symbol
-        for i in range(len(signal)):
-            if 0 == i % self.max_values_per_line:
-                file.write("\nRAW_Data:")
-            file.write(f" {signal[i] * samples_per_symbol}")
+        # Write Flipper Zero SubGHz protocol header and signal
+        try:
+            IQArray.write_sub_file(filename, signal, frequency, preset)
+        except OSError as e:
+            logger.debug(f"Could not open {filename} for writing: {e}")
+            return False
 
-        # Close file
-        file.close()
+        return True

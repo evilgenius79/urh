@@ -546,7 +546,9 @@ class ProjectManager(QObject):
                 )
 
                 signal.noise_threshold = float(sig_tag.get("noise_threshold", 0.1))
-                signal.sample_rate = float(sig_tag.get("sample_rate", 1e6))
+                if not signal.flipper_raw_mode:
+                    # Flipper files have a fixed sample rate (durations in microseconds)
+                    signal.sample_rate = float(sig_tag.get("sample_rate", 1e6))
                 signal.samples_per_symbol = int(
                     sig_tag.get("bit_length", 0)
                 )  # Legacy for old project files

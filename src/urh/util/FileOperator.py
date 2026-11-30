@@ -8,6 +8,8 @@ import numpy as np
 from PyQt6.QtCore import QDir
 from PyQt6.QtWidgets import QFileDialog
 
+from urh.ainterpretation import AutoInterpretation
+from urh.cythonext import signal_functions
 from urh.signalprocessing.IQArray import IQArray
 from urh.util.Errors import Errors
 
@@ -145,7 +147,13 @@ def ask_save_file_name(
 
 
 def ask_signal_file_name_and_save(
-    signal_name: str, data, sample_rate=1e6, wav_only=False, parent=None
+    signal_name: str,
+    data,
+    sample_rate=1e6,
+    wav_only=False,
+    parent=None,
+    frequency=None,
+    preset=None,
 ) -> str:
     if wav_only:
         if not signal_name.endswith(".wav") and not signal_name.endswith(".wave"):
@@ -172,7 +180,13 @@ def ask_signal_file_name_and_save(
 
     if filename:
         try:
-            save_data(data, filename, sample_rate=sample_rate)
+            save_data(
+                data,
+                filename,
+                sample_rate=sample_rate,
+                frequency=frequency,
+                preset=preset,
+            )
         except Exception as e:
             Errors.exception(e)
             filename = None
@@ -182,7 +196,53 @@ def ask_signal_file_name_and_save(
     return filename
 
 
-def save_data(data, filename: str, sample_rate=1e6, num_channels=2):
+def get_binary_levels(
+    demodulated, center, tolerance, modulation_type, samples_per_symbol
+) -> np.ndarray:
+    """
+    Reduce a demodulated signal to the two levels of a Flipper Zero SubGhz RAW file.
+    The pulses are detected like for the interpretation of a signal,
+    that is, outliers are ignored according to the tolerance.
+
+    :return: Level for each sample: 1 for high level (above center, i.e. carrier for ASK)
+             and -1 for low level or pause
+    """
+    pulses = np.asarray(
+        signal_functions.grab_pulse_lens(
+            demodulated, center, tolerance, modulation_type, samples_per_symbol
+        )
+    )
+    levels = np.where(pulses[:, 0] > 0, 1, -1).astype(np.int8)
+    return np.repeat(levels, np.maximum(pulses[:, 1], 0))
+
+
+def demodulate_ook(iq_array: IQArray) -> np.ndarray:
+    """
+    Demodulate IQ data as OOK using automatically detected parameters
+
+    :return: Level for each sample, see get_binary_levels
+    """
+    params = AutoInterpretation.estimate(iq_array, modulation="OOK")
+    if params is None:
+        raise ValueError(
+            "Could not find an OOK signal in the data. Flipper Zero files contain "
+            "demodulated data, try to export the signal from its demodulated view."
+        )
+
+    demodulated = signal_functions.afp_demod(iq_array.data, params["noise"], "ASK", 2)
+    return get_binary_levels(
+        demodulated, params["center"], params["tolerance"], "ASK", params["bit_length"]
+    )
+
+
+def save_data(
+    data,
+    filename: str,
+    sample_rate=1e6,
+    num_channels=2,
+    frequency=None,
+    preset=None,
+):
     if not isinstance(data, IQArray):
         data = IQArray(data)
 
@@ -191,7 +251,16 @@ def save_data(data, filename: str, sample_rate=1e6, num_channels=2):
     elif filename.endswith(".coco"):
         data.save_compressed(filename)
     elif filename.endswith(".sub"):
-        data.export_to_sub(filename, 433920000, "FuriHalSubGhzPresetOok650Async")
+        if data.data.ndim == 2 and np.any(data.imag):
+            # Flipper Zero files contain demodulated data, so demodulate IQ data first
+            data = IQArray(demodulate_ook(data), skip_conversion=True)
+
+        data.export_to_sub(
+            filename,
+            433920000 if frequency is None else frequency,
+            "FuriHalSubGhzPresetOok650Async" if preset is None else preset,
+            sample_rate,
+        )
     else:
         data.tofile(filename)
 
@@ -206,7 +275,13 @@ def save_data(data, filename: str, sample_rate=1e6, num_channels=2):
 
 
 def save_signal(signal):
-    save_data(signal.iq_array.data, signal.filename, signal.sample_rate)
+    save_data(
+        signal.iq_array.data,
+        signal.filename,
+        signal.sample_rate,
+        frequency=signal.flipper_frequency,
+        preset=signal.flipper_preset,
+    )
 
 
 def rewrite_zip(zip_name):

@@ -273,47 +273,69 @@ class IQArray(object):
         f.close()
 
     def export_to_sub(
-        self, filename, frequency=433920000, preset="FuriHalSubGhzPresetOok650Async"
+        self,
+        filename,
+        frequency=433920000,
+        preset="FuriHalSubGhzPresetOok650Async",
+        sample_rate=1e6,
     ):
-        arr = []
-        counter = 0
+        """
+        Export demodulated data as Flipper Zero SubGhz RAW file.
+        Samples (first component for two components) greater than zero are
+        high level (carrier), all other samples are low level.
+        """
+        values = self.__data if self.__data.ndim == 1 else self.__data[:, 0]
+        levels = values > 0
+        if len(levels) == 0:
+            durations = []
+        else:
+            # Sample positions where a new level starts and number of samples per level
+            starts = np.concatenate(
+                ([0], np.flatnonzero(levels[1:] != levels[:-1]) + 1)
+            )
+            num_samples = np.diff(np.append(starts, len(levels)))
+            durations = np.where(levels[starts], 1e6, -1e6) * num_samples / sample_rate
 
-        for value in self.convert_to(np.uint8):
-            # if origin was a sub-file value is uint8, else value is [uint8, uint8]
-            if (
-                len(value) > 1
-            ):  # if value has more than one component, use the first component
-                value = value[0]
+        self.write_sub_file(filename, durations, frequency, preset)
 
-            # set lastvalue to value for first run
-            try:
-                lastvalue
-            except:
-                lastvalue = value
+    @staticmethod
+    def write_sub_file(
+        filename,
+        durations,
+        frequency=433920000,
+        preset="FuriHalSubGhzPresetOok650Async",
+    ):
+        """
+        Write a Flipper Zero SubGhz RAW file.
 
-            # increase counter while values do not change
-            if value == lastvalue:
-                counter += 1
+        :param durations: Durations in microseconds, positive values for
+                          high level (carrier) and negative values for low level
+        """
+        durations = np.asarray(durations, dtype=np.float64)
+        # RAW_Data holds integers. Round the points in time where the level changes
+        # instead of the durations, so that rounding errors do not sum up
+        edges = np.rint(np.cumsum(np.abs(durations)))
+        durations = np.sign(durations) * np.diff(edges, prepend=0)
+
+        # RAW_Data values must not be zero, start with a high level
+        # and change the sign with each value
+        raw_data = []
+        for duration in durations.astype(np.int64).tolist():
+            if duration == 0 or (duration < 0 and len(raw_data) == 0):
+                continue
+
+            if len(raw_data) > 0 and (raw_data[-1] > 0) == (duration > 0):
+                raw_data[-1] += duration
             else:
-                # add number of same value as positive int when value > 127 else as negative int
-                if counter > 1:
-                    arr.append(counter if lastvalue > 127 else -counter)
-                    counter = 1
-                    lastvalue = value
-        # save last value
-        arr.append(counter if lastvalue > 127 else -counter)
+                raw_data.append(duration)
 
         with open(filename, "w") as subfile:
             subfile.write("Filetype: Flipper SubGhz RAW File\n")
             subfile.write("Version: 1\n")
-            subfile.write("Frequency: {}\n".format(frequency))
+            subfile.write("Frequency: {}\n".format(int(frequency)))
             subfile.write("Preset: {}\n".format(preset))
-            subfile.write("Protocol: RAW")  # Skip last \n
-            # Write data
-            for idx in range(len(arr)):
-                if idx % 512 == 0:
-                    subfile.write("\n")
-                    subfile.write("RAW_Data: {}".format(arr[idx]))
-                else:
-                    subfile.write(" {}".format(arr[idx]))
-            subfile.write("\n")
+            subfile.write("Protocol: RAW\n")
+            # Write data, at most 512 values per line
+            for idx in range(0, len(raw_data), 512):
+                values = " ".join(map(str, raw_data[idx : idx + 512]))
+                subfile.write("RAW_Data: {}\n".format(values))
