@@ -94,6 +94,10 @@ class GeneratorTabController(QWidget):
             message.modulator_index = 0
         return self.modulators[message.modulator_index]
 
+    def __get_modulator_index_of_message(self, message: Message) -> int:
+        self.__get_modulator_of_message(message)
+        return message.modulator_index
+
     @property
     def selected_message_index(self) -> int:
         min_row, _, _, _ = self.ui.tableMessages.selection_range()
@@ -119,14 +123,12 @@ class GeneratorTabController(QWidget):
 
     @property
     def total_modulated_samples(self) -> int:
-        return sum(
-            int(
-                len(msg.encoded_bits)
-                * self.__get_modulator_of_message(msg).samples_per_symbol
-                + msg.pause
-            )
-            for msg in self.table_model.protocol.messages
-        )
+        result = 0
+        for msg in self.table_model.protocol.messages:
+            modulator = self.__get_modulator_of_message(msg)
+            num_symbols = len(msg.encoded_bits) // modulator.bits_per_symbol
+            result += int(num_symbols * modulator.samples_per_symbol + msg.pause)
+        return result
 
     @modulators.setter
     def modulators(self, value):
@@ -261,11 +263,18 @@ class GeneratorTabController(QWidget):
         current_index = 0
         if type(self.sender()) == ModulatorDialog:
             current_index = self.sender().ui.comboBoxCustomModulations.currentIndex()
+        selected_message = self.selected_message
+        if selected_message is not None:
+            current_index = self.__get_modulator_index_of_message(selected_message)
+
+        # Refilling the combo box is no choice of the user for the selected messages
+        self.ui.cBoxModulations.blockSignals(True)
         self.ui.cBoxModulations.clear()
         for modulator in self.modulators:
             self.ui.cBoxModulations.addItem(modulator.name)
-
         self.ui.cBoxModulations.setCurrentIndex(current_index)
+        self.ui.cBoxModulations.blockSignals(False)
+        self.show_modulation_info()
 
     def bootstrap_modulator(self, protocol: ProtocolAnalyzer):
         """
@@ -652,18 +661,15 @@ class GeneratorTabController(QWidget):
             self.ui.lEstimatedTime.setText("Estimated Time: ")
             return
 
-        avg_msg_len = numpy.mean([len(msg.encoded_bits) for msg in c.messages])
-        avg_samples_per_symbol = numpy.mean(
-            [m.samples_per_symbol for m in self.modulators]
-        )
-        avg_sample_rate = numpy.mean([m.sample_rate for m in self.modulators])
-        pause_samples = sum(c.pauses)
-        nsamples = c.num_messages * avg_msg_len * avg_samples_per_symbol + pause_samples
+        seconds = 0
+        for msg in c.messages:
+            modulator = self.__get_modulator_of_message(msg)
+            num_symbols = len(msg.encoded_bits) // modulator.bits_per_symbol
+            nsamples = num_symbols * modulator.samples_per_symbol + msg.pause
+            seconds += nsamples / modulator.sample_rate
 
         self.ui.lEstimatedTime.setText(
-            locale.format_string(
-                "Estimated Time: %.04f seconds", nsamples / avg_sample_rate
-            )
+            locale.format_string("Estimated Time: %.04f seconds", seconds)
         )
 
     @pyqtSlot(int, int, int)
@@ -673,7 +679,8 @@ class GeneratorTabController(QWidget):
             start, end - 1, self.ui.cbViewType.currentIndex(), 0, False, msg_index
         )
         lbl = con.create_fuzzing_label(start, end, msg_index)
-        self.show_fuzzing_dialog(con.protocol_labels.index(lbl))
+        self.refresh_label_list()
+        self.show_fuzzing_dialog(con.messages[msg_index].message_type.index(lbl))
 
     @pyqtSlot()
     def handle_label_selection_changed(self):

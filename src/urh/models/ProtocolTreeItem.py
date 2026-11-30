@@ -172,7 +172,7 @@ class ProtocolTreeItem(object):
             return False
 
         for child in self.children:
-            if child.protocol == protocol:
+            if child.__itemData is protocol or child.protocol == protocol:
                 child.setParent(None)
                 return True
         return False

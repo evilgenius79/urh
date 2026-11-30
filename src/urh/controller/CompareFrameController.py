@@ -255,9 +255,7 @@ class CompareFrameController(QWidget):
         """
         :rtype: dict[int, list of ProtocolAnalyzer]
         """
-        if self.__protocols is None:
-            self.__protocols = self.proto_tree_model.protocols
-        return self.__protocols
+        return self.proto_tree_model.protocols
 
     @property
     def protocol_list(self):

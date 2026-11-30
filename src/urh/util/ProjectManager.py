@@ -293,6 +293,12 @@ class ProjectManager(QObject):
         return result
 
     def set_project_folder(self, path, ask_for_new_project=True, close_all=True):
+        if self.project_file is not None and os.path.realpath(path) != os.path.realpath(
+            self.project_path
+        ):
+            # Another project replaces the current one, which was last saved by
+            # the autosave timer. Opening the same folder again reloads it instead
+            self.main_controller.save_project()
         if self.project_file is not None or close_all:
             # Close existing project (if any) or existing files if requested
             self.main_controller.close_all_files()
@@ -388,7 +394,9 @@ class ProjectManager(QObject):
         self.project_file = os.path.join(self.project_path, settings.PROJECT_FILE)
         self.main_controller.show_project_settings()
 
-    def write_signal_information_to_project_file(self, signal: Signal, tree=None):
+    def write_signal_information_to_project_file(
+        self, signal: Signal, tree=None, write=True
+    ):
         if self.project_file is None or signal is None or len(signal.filename) == 0:
             return
 
@@ -434,7 +442,8 @@ class ProjectManager(QObject):
         for message in messages:
             messages.append(message.to_xml())
 
-        tree.write(self.project_file)
+        if write:
+            tree.write(self.project_file)
 
     def write_modulators_to_project_file(self, tree=None):
         """
@@ -475,17 +484,11 @@ class ProjectManager(QObject):
         if self.__is_asking:
             return
 
-        # Recreate file
-        open(self.project_file, "w").close()
+        # Build everything in memory, the file is written once at the end
         root = ET.Element("UniversalRadioHackerProject")
         tree = ET.ElementTree(root)
-        tree.write(self.project_file)
-
-        # self.write_labels(self.maincontroller.compare_frame_controller.proto_analyzer)
-        self.write_modulators_to_project_file(tree=tree)
-
-        tree = ET.parse(self.project_file)
-        root = tree.getroot()
+        if self.modulators:
+            root.append(Modulator.modulators_to_xml_tag(self.modulators))
         root.append(self.__device_conf_dict_to_xml("device_conf", self.device_conf))
         root.append(self.simulator_rx_conf_to_xml())
         root.append(self.simulator_tx_conf_to_xml())
@@ -501,7 +504,9 @@ class ProjectManager(QObject):
         for i, sf in enumerate(
             self.main_controller.signal_tab_controller.signal_frames
         ):
-            self.write_signal_information_to_project_file(sf.signal, tree=tree)
+            self.write_signal_information_to_project_file(
+                sf.signal, tree=tree, write=False
+            )
             try:
                 pf = self.main_controller.signal_protocol_dict[sf]
                 filename = pf.filename
@@ -553,7 +558,9 @@ class ProjectManager(QObject):
                 decodings=cfc.decodings,
                 participants=self.participants,
                 messages=[
-                    msg for proto in cfc.full_protocol_list for msg in proto.messages
+                    msg
+                    for proto in cfc.full_protocol_list
+                    for msg in (proto.messages or [])
                 ],
             )
         )
@@ -639,9 +646,9 @@ class ProjectManager(QObject):
                 signal.message_length_divisor = int(
                     sig_tag.get("message_length_divisor", 1)
                 )
-                break
+                return True
 
-        return True
+        return False
 
     def read_opened_filenames(self):
         if self.project_file is not None:

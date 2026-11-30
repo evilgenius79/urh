@@ -466,6 +466,7 @@ class MainController(QMainWindow):
 
         self.signal_protocol_dict[sig_frame] = pa
 
+        sig_frame.ui.lineEditSignalName.setText(signal.name)
         sig_frame.refresh_signal(draw_full_signal=True)
         sig_frame.refresh_signal_information(block=True)
 
@@ -536,9 +537,6 @@ class MainController(QMainWindow):
                 continue
 
             if os.path.isdir(filename):
-                for f in self.signal_tab_controller.signal_frames:
-                    self.close_signal_frame(f)
-
                 FileOperator.RECENT_PATH = filename
                 self.project_manager.set_project_folder(filename)
                 return
@@ -1056,8 +1054,6 @@ class MainController(QMainWindow):
 
                 if len(folders) > 0:
                     folder = folders[0]
-                    for f in self.signal_tab_controller.signal_frames:
-                        self.close_signal_frame(f)
 
                     self.project_manager.set_project_folder(folder)
                 else:

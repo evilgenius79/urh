@@ -963,7 +963,7 @@ class SignalFrame(QFrame):
             Errors.exception(e)
 
     def show_protocol(self, old_view=-1, refresh=False):
-        if not self.proto_analyzer:
+        if not self.proto_analyzer or self.signal is None:
             return
 
         if not self.ui.chkBoxShowProtocol.isChecked():
@@ -1552,11 +1552,14 @@ class SignalFrame(QFrame):
         self.ui.spinBoxCenterOffset.blockSignals(False)
         self.ui.spinBoxCenterOffset.setValue(center)
 
+    @staticmethod
+    def __differs_from_spinbox(value: float, spinbox) -> bool:
+        # The spin box shows the rounded value, so leaving it unedited is no change
+        return spinbox.valueFromText(spinbox.textFromValue(value)) != spinbox.value()
+
     def on_spinbox_noise_threshold_editing_finished(self):
-        if (
-            self.signal is not None
-            and self.signal.noise_threshold_relative
-            != self.ui.spinBoxNoiseTreshold.value()
+        if self.signal is not None and self.__differs_from_spinbox(
+            self.signal.noise_threshold_relative, self.ui.spinBoxNoiseTreshold
         ):
             noise_action = ChangeSignalParameter(
                 signal=self.signal,
@@ -1721,7 +1724,7 @@ class SignalFrame(QFrame):
 
     @pyqtSlot()
     def on_spinbox_center_editing_finished(self):
-        if self.signal.center != self.ui.spinBoxCenterOffset.value():
+        if self.__differs_from_spinbox(self.signal.center, self.ui.spinBoxCenterOffset):
             self.ui.spinBoxCenterOffset.blockSignals(True)
             center_action = ChangeSignalParameter(
                 signal=self.signal,
