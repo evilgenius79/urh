@@ -128,7 +128,8 @@ class GridScene(ZoomableScene):
             f = self.frequencies[x]
         except IndexError:
             return None
-        return self.center_freq + f
+        # Add as Python floats, single precision is not enough for frequencies in Hz
+        return self.center_freq + float(f)
 
     def clear(self):
         self.clear_frequency_marker()

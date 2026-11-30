@@ -138,6 +138,9 @@ class ModulatorDialog(QDialog):
 
     @staticmethod
     def __ensure_multitude(num1, num2):
+        if num1 == 0 or num2 == 0:
+            return num1, num2
+
         try:
             if abs(num1) > abs(num2):
                 num1 = abs(int(num1 / num2)) * num2

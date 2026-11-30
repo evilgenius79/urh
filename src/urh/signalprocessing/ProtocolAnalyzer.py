@@ -730,7 +730,8 @@ class ProtocolAnalyzer(object):
     def from_xml_tag(
         self, root: ET.Element, read_bits=False, participants=None, decodings=None
     ):
-        if not root:
+        # Do not test the truth value of the element, this is deprecated
+        if root is None or len(root) == 0:
             return None
 
         decoders = (

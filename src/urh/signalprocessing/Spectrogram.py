@@ -203,7 +203,12 @@ class Spectrogram(object):
         else:
             normalized_values = data.T
 
-        return np.take(colormap, normalized_values.astype(int), axis=0, mode="clip")
+        # Values that are not finite (e.g. the logarithm of a zero magnitude)
+        # become the smallest integer and thus the first color of the colormap
+        with np.errstate(invalid="ignore"):
+            indices = normalized_values.astype(int)
+
+        return np.take(colormap, indices, axis=0, mode="clip")
 
     @staticmethod
     def create_image(

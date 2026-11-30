@@ -293,7 +293,8 @@ cdef float[::1] costa_demod(IQ samples, float noise_sqrd, int loop_order, float 
         # TODO: Adapt this when PSK demodulation with order > 4 shall be supported
         loop_order = 4
 
-    for i in range(1, num_samples):
+    # Start with the first sample, otherwise the first value of the result is undefined
+    for i in range(0, num_samples):
         real = samples[i, 0]
         imag = samples[i, 1]
 

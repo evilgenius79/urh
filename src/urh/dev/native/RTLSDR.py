@@ -109,6 +109,8 @@ class RTLSDR(Device):
 
     @staticmethod
     def bytes_to_iq(buffer):
-        return np.subtract(np.frombuffer(buffer, dtype=np.int8), 127).reshape(
-            (-1, 2), order="C"
-        )
+        # The RTL-SDR delivers unsigned bytes: 0 ... 255 becomes -127 ... 127
+        result = np.subtract(np.frombuffer(buffer, dtype=np.int8), 127)
+        # The largest value 255 wraps around to -128, so set it to the maximum
+        result[result == -128] = 127
+        return result.reshape((-1, 2), order="C")

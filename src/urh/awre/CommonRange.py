@@ -57,11 +57,13 @@ class CommonRange(object):
 
     @property
     def bit_end(self):
+        # Calculate with Python integers: Start and length may be unsigned numpy
+        # integers, for which the end of an empty range would overflow
         return (
-            self.__convert_number(self.start)
-            + self.__convert_number(self.length)
+            int(self.__convert_number(self.start))
+            + int(self.__convert_number(self.length))
             - 1
-            + self.sync_end
+            + int(self.sync_end)
         )
 
     @property

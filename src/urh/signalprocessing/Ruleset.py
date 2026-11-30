@@ -140,7 +140,9 @@ class Ruleset(list):
 
     @staticmethod
     def from_xml(tag: ET.Element):
-        if tag:
+        # Do not test the truth value of the element: it is deprecated
+        # and only true for elements with children
+        if tag is not None:
             result = Ruleset(mode=Mode(int(tag.get("mode", 0))))
             for rule in tag.findall("rule"):
                 result.append(Rule.from_xml(rule))
