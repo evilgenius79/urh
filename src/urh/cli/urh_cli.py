@@ -307,12 +307,16 @@ def read_messages_to_send(arguments: argparse.Namespace):
 
     encoding = build_encoding_from_args(arguments)
 
-    result = ProtocolAnalyzer.get_protocol_from_string(
-        message_strings,
-        is_hex=arguments.hex,
-        default_pause=arguments.pause,
-        sample_rate=arguments.sample_rate,
-    ).messages
+    try:
+        result = ProtocolAnalyzer.get_protocol_from_string(
+            message_strings,
+            is_hex=arguments.hex,
+            default_pause=arguments.pause,
+            sample_rate=arguments.sample_rate,
+        ).messages
+    except ValueError as e:
+        print("Invalid message: {}".format(e))
+        sys.exit(1)
     if encoding:
         for msg in result:
             msg.decoder = encoding

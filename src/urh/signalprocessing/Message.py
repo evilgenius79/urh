@@ -160,20 +160,17 @@ class Message(object):
         step = index.step if index.step is not None else 1
 
         removed_labels = []
+        number_elements = len(range(start, stop, step))
 
-        for lbl in self.message_type:  # type: ProtocolLabel
-            if (
-                (start <= lbl.start and stop >= lbl.end)
-                or start <= lbl.start <= stop
-                or (start >= lbl.start and stop <= lbl.end)
-                or lbl.start <= start < lbl.end
-            ):
+        # Iterate over a copy, because labels get removed from the message type
+        for lbl in list(self.message_type):  # type: ProtocolLabel
+            if start < lbl.end and stop > lbl.start:
+                # label overlaps with the range, the end of both is exclusive
                 if instant_remove:
                     self.message_type.remove(lbl)
                 removed_labels.append(lbl)
 
-            elif stop - 1 < lbl.start:
-                number_elements = len(range(start, stop, step))
+            elif stop <= lbl.start:
                 l_cpy = lbl.get_copy()
                 l_cpy.start -= number_elements
                 l_cpy.end -= number_elements
@@ -397,18 +394,20 @@ class Message(object):
             if from_view == 0:
                 return self.__get_hex_ascii_index_from_bit_index(index, to_hex=True)
             elif from_view == 2:
-                bi = self.__get_bit_range_from_hex_or_ascii_index(
-                    index, decoded, is_hex=True
-                )[0]
-                return self.__get_hex_ascii_index_from_bit_index(bi, to_hex=False)
-        elif to_view == 2:
-            if from_view == 0:
-                return self.__get_hex_ascii_index_from_bit_index(index, to_hex=False)
-            elif from_view == 1:
+                # index of the ASCII view to index of the hex view
                 bi = self.__get_bit_range_from_hex_or_ascii_index(
                     index, decoded, is_hex=False
                 )[0]
                 return self.__get_hex_ascii_index_from_bit_index(bi, to_hex=True)
+        elif to_view == 2:
+            if from_view == 0:
+                return self.__get_hex_ascii_index_from_bit_index(index, to_hex=False)
+            elif from_view == 1:
+                # index of the hex view to index of the ASCII view
+                bi = self.__get_bit_range_from_hex_or_ascii_index(
+                    index, decoded, is_hex=True
+                )[0]
+                return self.__get_hex_ascii_index_from_bit_index(bi, to_hex=False)
         else:
             raise NotImplementedError("Only Three View Types (Bit/Hex/ASCII)")
 

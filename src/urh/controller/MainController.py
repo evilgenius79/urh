@@ -367,8 +367,19 @@ class MainController(QMainWindow):
             self.ui.menuRecent.addAction(self.recentFileActionList[i])
 
     def add_plain_bits_from_txt(self, filename: str):
-        with open(filename) as f:
-            protocol = ProtocolAnalyzer.get_protocol_from_string(f.readlines())
+        try:
+            with open(filename) as f:
+                protocol = ProtocolAnalyzer.get_protocol_from_string(f.readlines())
+        except (ValueError, OSError) as e:
+            # e.g. a text file that does not contain messages
+            Errors.generic_error(
+                self.tr("Could not read messages"),
+                self.tr("{} does not contain messages in bits or hex.").format(
+                    filename
+                ),
+                str(e),
+            )
+            return
 
         protocol.filename = filename
         protocol.name = util.get_name_from_filename(filename)
@@ -1209,7 +1220,11 @@ class MainController(QMainWindow):
 
     @pyqtSlot(str)
     def on_simulator_open_in_analysis_requested(self, text: str):
-        protocol = ProtocolAnalyzer.get_protocol_from_string(text.split("\n"))
+        try:
+            protocol = ProtocolAnalyzer.get_protocol_from_string(text.split("\n"))
+        except ValueError as e:
+            Errors.exception(e)
+            return
         protocol.name = "Transcript"
 
         self.ui.tabWidget.setCurrentIndex(1)

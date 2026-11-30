@@ -135,7 +135,8 @@ class ProtocolAnalyzerContainer(ProtocolAnalyzer):
                     fuzz_created=True,
                     participant=msg.participant,
                 )
-                added_message_indices.append(i + j + 1)
+                # Index in the result, which also contains the fuzzed messages before
+                added_message_indices.append(len(result))
                 appd_result(fuz_msg)
                 if j % 10000 == 0:
                     self.qt_signals.current_fuzzing_message_changed.emit(j)

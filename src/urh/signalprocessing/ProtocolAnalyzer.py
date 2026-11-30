@@ -806,7 +806,12 @@ class ProtocolAnalyzer(object):
         )
         PCAPNG.append_packets_to_pcapng(
             filename=filename,
-            packets=(msg.decoded_ascii_buffer for msg in self.messages),
+            # Export the bytes of the messages and not their ASCII view,
+            # which is padded with zeros if labels are aligned
+            packets=(
+                bytes(urh_util.aggregate_bits(msg.decoded_bits, size=8))
+                for msg in self.messages
+            ),
             timestamps=(msg.timestamp for msg in self.messages),
         )
 
@@ -847,6 +852,8 @@ class ProtocolAnalyzer(object):
         :param message_strings:
         :param is_hex: None means auto detects
         :return:
+        :raises ValueError: if a message consists neither of bits nor of hex digits
+                            or has an invalid pause
         """
         protocol = ProtocolAnalyzer(None)
 
@@ -860,39 +867,54 @@ class ProtocolAnalyzer(object):
                 data, pause = line.split(settings.PAUSE_SEP)
             except ValueError:
                 data, pause = line, str(default_pause)
-            if pause.endswith("ms"):
-                pause = float(pause[:-2]) * float(sample_rate) / 1e3
-            elif pause.endswith("µs"):
-                pause = float(pause[:-2]) * float(sample_rate) / 1e6
-            elif pause.endswith("ns"):
-                pause = float(pause[:-2]) * float(sample_rate) / 1e9
-            elif pause.endswith("s"):
-                pause = float(pause[:-1]) * float(sample_rate)
-            else:
-                pause = float(pause)
 
-            return data, int(pause)
+            try:
+                if pause.endswith("ms"):
+                    pause = float(pause[:-2]) * float(sample_rate) / 1e3
+                elif pause.endswith("µs"):
+                    pause = float(pause[:-2]) * float(sample_rate) / 1e6
+                elif pause.endswith("ns"):
+                    pause = float(pause[:-2]) * float(sample_rate) / 1e9
+                elif pause.endswith("s"):
+                    pause = float(pause[:-1]) * float(sample_rate)
+                else:
+                    pause = float(pause)
+                pause = int(pause)
+            except (ValueError, OverflowError):
+                raise ValueError(
+                    "'{}' is no valid pause in message '{}'".format(pause, line)
+                ) from None
 
-        if not is_hex:
-            for line in filter(None, map(str.strip, message_strings)):
-                bits, pause = parse_line(line)
-                try:
-                    protocol.messages.append(
-                        Message.from_plain_bits_str(bits, pause=pause)
-                    )
-                except ValueError:
-                    is_hex = True if is_hex is None else is_hex
-                    break
+            return data, pause
 
-        if is_hex:
-            protocol.messages.clear()
-            lookup = {"{0:0x}".format(i): "{0:04b}".format(i) for i in range(16)}
+        def parse_hex(data: str):
+            # support a prefix and common separators, e.g. 0xAABB or aa:bb
+            hex_str = data.lower()
+            if hex_str.startswith("0x"):
+                hex_str = hex_str[2:]
+            for separator in ":-,_":
+                hex_str = hex_str.replace(separator, "")
 
-            for line in filter(None, map(str.strip, message_strings)):
-                bits, pause = parse_line(line)
-                bit_str = [lookup[bits[i].lower()] for i in range(0, len(bits))]
-                protocol.messages.append(
-                    Message.from_plain_bits_str("".join(bit_str), pause=pause)
-                )
+            try:
+                return "".join(hex_lookup[c] for c in hex_str)
+            except KeyError:
+                raise ValueError(
+                    "'{}' is neither a message in bits nor in hex".format(data)
+                ) from None
+
+        hex_lookup = {"{0:0x}".format(i): "{0:04b}".format(i) for i in range(16)}
+        lines = [parse_line(l) for l in filter(None, map(str.strip, message_strings))]
+
+        if is_hex is None:
+            # Bits only consist of zeros and ones, other digits are no bits
+            is_hex = not all(set(data) <= {"0", "1"} for data, _ in lines)
+
+        for data, pause in lines:
+            if is_hex:
+                data = parse_hex(data)
+            elif not set(data) <= {"0", "1"}:
+                raise ValueError("'{}' is no message in bits".format(data))
+
+            protocol.messages.append(Message.from_plain_bits_str(data, pause=pause))
 
         return protocol
