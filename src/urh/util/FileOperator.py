@@ -13,6 +13,7 @@ from urh.cythonext import signal_functions
 from urh.signalprocessing.IQArray import IQArray
 from urh.util import SigMF
 from urh.util.Errors import Errors
+from urh.util.Logger import logger
 
 archives = {}
 """:type: dict of [str, str]
@@ -368,6 +369,42 @@ def rewrite_tar(tar_name: str):
         shutil.rmtree(tempdir)
 
 
+def __extract_tar_member(tar: tarfile.TarFile, member: tarfile.TarInfo, temp_dir: str):
+    """
+    Extract a member of a tar archive that may have been made by somebody else.
+
+    The member must not be able to leave temp_dir, neither by its name (absolute
+    or with '..') nor with the help of links. Therefore only directories and the
+    content of regular files are extracted, and only to a place inside of temp_dir.
+
+    :return: name of the extracted file or directory, None if it was not extracted
+    """
+    extracted_filename = os.path.join(temp_dir, member.name)
+    try:
+        # Links are resolved, so links that already exist are considered, too
+        root = os.path.realpath(temp_dir)
+        target = os.path.realpath(extracted_filename)
+        if os.path.commonpath([root, target]) != root:
+            raise ValueError("Target is outside of {}".format(temp_dir))
+
+        if member.isdir():
+            os.makedirs(extracted_filename, exist_ok=True)
+        elif member.isfile():
+            os.makedirs(os.path.dirname(extracted_filename), exist_ok=True)
+            with tar.extractfile(member) as source:
+                with open(extracted_filename, "wb") as extracted_file:
+                    shutil.copyfileobj(source, extracted_file)
+        else:
+            raise ValueError("Neither a file nor a directory")
+    except (OSError, ValueError, tarfile.TarError) as e:
+        logger.warning(
+            "Did not extract {} from {}: {}".format(member.name, tar.name, e)
+        )
+        return None
+
+    return extracted_filename
+
+
 def uncompress_archives(file_names, temp_dir):
     """
     Extract each archive from the list of filenames.
@@ -386,18 +423,22 @@ def uncompress_archives(file_names, temp_dir):
         ):
             obj = tarfile.open(filename, "r")
             extracted_file_names = []
-            for j, member in enumerate(obj.getmembers()):
-                obj.extract(member, temp_dir)
-                extracted_filename = os.path.join(temp_dir, obj.getnames()[j])
+            for member in obj.getmembers():
+                extracted_filename = __extract_tar_member(obj, member, temp_dir)
+                if extracted_filename is None:
+                    continue
                 extracted_file_names.append(extracted_filename)
                 archives[extracted_filename] = filename
             result.extend(extracted_file_names[:])
         elif filename.endswith(".zip"):
             obj = zipfile.ZipFile(filename)
             extracted_file_names = []
-            for j, info in enumerate(obj.infolist()):
-                obj.extract(info, path=temp_dir)
-                extracted_filename = os.path.join(temp_dir, obj.namelist()[j])
+            for info in obj.infolist():
+                # zipfile removes e.g. '..' from the name of a member,
+                # so take the name that was really used for extracting.
+                extracted_filename = obj.extract(info, path=temp_dir)
+                if extracted_filename is None:
+                    continue
                 extracted_file_names.append(extracted_filename)
                 archives[extracted_filename] = filename
             result.extend(extracted_file_names[:])
