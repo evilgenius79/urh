@@ -671,3 +671,20 @@ class TestSendRecvDialog(QtTestCase):
         widget.set_device_ui_items_visibility("HackRF")
         self.assertEqual(widget.ui.labelIFGain.text(), default_text)
         self.assertEqual(widget.ui.sliderIFGain.toolTip(), default_tooltip)
+
+    def test_sniff_noise_is_saved_as_shown(self):
+        # The noise threshold in the dialog is relative to the value range of the
+        # samples. It must be saved this way, as the dialog is initialized with it.
+        self.form.project_manager.device_conf[
+            "name"
+        ] = NetworkSDRInterfacePlugin.NETWORK_SDR_NAME
+        dialog = self.__get_sniff_dialog()
+        widget = dialog.sniff_settings_widget
+        parameters = []
+        widget.sniff_parameters_changed.connect(parameters.append)
+
+        widget.ui.spinbox_sniff_Noise.setValue(0.05)
+        widget.ui.spinbox_sniff_Noise.editingFinished.emit()
+        widget.emit_sniff_parameters_changed()
+        self.assertAlmostEqual(parameters[-1]["noise"], 0.05)
+        dialog.close()

@@ -153,7 +153,7 @@ class ProjectManager(QObject):
         for line in map(str.strip, f):
             tmp_conf = []
             for j in map(str.strip, line.split(",")):
-                tmp_conf.append(j.replace("'", ""))
+                tmp_conf.append(Encoding.unquote_parameter(j))
             decodings.append(Encoding(tmp_conf))
         f.close()
 

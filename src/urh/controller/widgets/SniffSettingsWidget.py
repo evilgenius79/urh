@@ -204,7 +204,9 @@ class SniffSettingsWidget(QWidget):
                 samples_per_symbol=self.sniffer.signal.samples_per_symbol,
                 center=self.sniffer.signal.center,
                 center_spacing=self.sniffer.signal.center_spacing,
-                noise=self.sniffer.signal.noise_threshold,
+                # Relative like the value in the user interface, which gets
+                # initialized with this setting
+                noise=self.sniffer.signal.noise_threshold_relative,
                 tolerance=self.sniffer.signal.tolerance,
                 modulation_type=self.sniffer.signal.modulation_type,
                 bits_per_symbol=self.sniffer.signal.bits_per_symbol,

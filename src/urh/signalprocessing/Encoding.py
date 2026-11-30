@@ -991,6 +991,15 @@ class Encoding(object):
         return self.get_chain() == other.get_chain()
 
     @staticmethod
+    def unquote_parameter(parameter: str) -> str:
+        """
+        Revert the representation (repr) that is used for saving the elements
+        of a decoding: remove the quotes and the escaping of backslashes
+        (e.g. in the path of an external program on Windows).
+        """
+        return parameter.strip().replace("'", "").replace("\\\\", "\\")
+
+    @staticmethod
     def decodings_to_xml_tag(decodings: list) -> ET.Element:
         decodings_tag = ET.Element("decodings")
         for decoding in decodings:
@@ -1021,7 +1030,7 @@ class Encoding(object):
 
         decoders = []
         for decoding_tag in xml_tag.findall("decoding"):
-            conf = [d.strip().replace("'", "") for d in decoding_tag.text.split(",")]
+            conf = [Encoding.unquote_parameter(d) for d in decoding_tag.text.split(",")]
             decoder = Encoding(conf)
             decoder.external_programs_allowed = len(decoder.external_programs) == 0
             decoders.append(decoder)

@@ -493,3 +493,18 @@ class TestDecoding(unittest.TestCase):
         decoded = e.decode(e.encode(bits))
         self.assertEqual(decoded[:48], bits[:48])
         self.assertNotEqual(decoded[48:], bits[48:])
+
+    def test_backslashes_survive_saving(self):
+        # e.g. the path of an external program on Windows
+        program = "C:\\tools\\decoder.exe"
+        self.assertEqual(program.count("\\"), 2)
+        decoding = Encoding(["windows", settings.DECODING_EXTERNAL, program + ";"])
+        for _ in range(3):
+            tag = Encoding.decodings_to_xml_tag([decoding])
+            decoding = Encoding.read_decoders_from_xml_tag(tag)[0]
+            self.assertEqual(decoding.get_chain()[2], program + ";")
+
+        self.assertEqual(
+            Encoding.unquote_parameter(repr("\\\\server\\share")),
+            "\\\\server\\share",
+        )
