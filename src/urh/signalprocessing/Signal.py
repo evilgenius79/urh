@@ -160,27 +160,37 @@ class Signal(QObject):
         else:
             data = np.frombuffer(byte_frames, dtype=params["fmt"])
 
-        self.iq_array = IQArray(None, np.float32, n=num_frames)
-        if num_channels == 1:
-            self.iq_array.real = np.multiply(
-                1 / params["max"], np.subtract(data, params["center"])
-            )
-            self.__already_demodulated = True
-        elif num_channels == 2:
-            self.iq_array.real = np.multiply(
-                1 / params["max"], np.subtract(data[0::2], params["center"])
-            )
-            self.iq_array.imag = np.multiply(
-                1 / params["max"], np.subtract(data[1::2], params["center"])
-            )
-        else:
+        wav.close()
+
+        if num_channels not in (1, 2):
             raise ValueError(
                 "Can't handle {0} channels. Only 1 and 2 are supported.".format(
                     num_channels
                 )
             )
 
-        wav.close()
+        # The header may promise more frames than the file contains,
+        # e.g. if the recording was interrupted. So count the frames that were read.
+        num_frames = len(data) // num_channels
+        data = data[: num_frames * num_channels]
+
+        # Unsigned 8 bit samples are centered around 127.5, so their amplitude
+        # is only half of the maximum value
+        scale = 1 / (
+            params["max"] - params["center"] if sample_width == 1 else params["max"]
+        )
+
+        self.iq_array = IQArray(None, np.float32, n=num_frames)
+        if num_channels == 1:
+            self.iq_array.real = np.multiply(scale, np.subtract(data, params["center"]))
+            self.__already_demodulated = True
+        else:
+            self.iq_array.real = np.multiply(
+                scale, np.subtract(data[0::2], params["center"])
+            )
+            self.iq_array.imag = np.multiply(
+                scale, np.subtract(data[1::2], params["center"])
+            )
 
         self.sample_rate = sample_rate
 
@@ -568,12 +578,22 @@ class Signal(QObject):
             new_signal.iq_array = IQArray(new_data)
             new_signal.__timestamp = new_timestamp
 
-        new_signal._noise_threshold = self.noise_threshold
-        new_signal.noise_min_plot = self.noise_min_plot
-        new_signal.noise_max_plot = self.noise_max_plot
+        # The data type of the new signal may differ, e.g. after a bandpass filter,
+        # so take over the noise threshold relative to the value range.
+        # Use the setter to get the noise area for plotting, too.
+        new_signal.block_protocol_update = True
+        new_signal.noise_threshold_relative = self.noise_threshold_relative
+        new_signal.block_protocol_update = False
         new_signal.__samples_per_symbol = self.samples_per_symbol
         new_signal.__bits_per_symbol = self.bits_per_symbol
         new_signal.__center = self.center
+        new_signal.__center_spacing = self.center_spacing
+        new_signal.__modulation_type = self.modulation_type
+        new_signal.__tolerance = self.tolerance
+        new_signal.__pause_threshold = self.pause_threshold
+        new_signal.__message_length_divisor = self.message_length_divisor
+        new_signal.__costas_loop_bandwidth = self.costas_loop_bandwidth
+        new_signal._qad = None
         new_signal.wav_mode = self.wav_mode
         new_signal.flipper_raw_mode = self.flipper_raw_mode
         new_signal.flipper_preset = self.flipper_preset
@@ -710,7 +730,14 @@ class Signal(QObject):
     def mute_range(self, start: int, end: int):
         self.iq_array[start:end] = 0
         if self._qad is not None:
-            self._qad[start:end] = 0
+            if self.already_demodulated:
+                self._qad[start:end] = 0
+            else:
+                # Muted samples are noise, which has a special value in demodulated
+                # signals. For FSK and PSK it is not zero, zero would be data there.
+                self._qad[start:end] = signal_functions.get_noise_for_mod_type(
+                    self.modulation_type
+                )
 
         self.__invalidate_after_edit()
 
@@ -722,13 +749,18 @@ class Signal(QObject):
 
     def filter_range(self, start: int, end: int, fir_filter: Filter):
         self.iq_array[start:end] = fir_filter.work(self.iq_array[start:end])
-        self._qad[start:end] = signal_functions.afp_demod(
-            self.iq_array[start:end],
-            self.noise_threshold,
-            self.modulation_type,
-            self.modulation_order,
-            self.costas_loop_bandwidth,
-        )
+        if self.already_demodulated:
+            # The demodulated signal is the real part of the samples here
+            self._qad = None
+        elif self._qad is not None:
+            # There is no demodulated signal yet e.g. after undoing a parameter change
+            self._qad[start:end] = signal_functions.afp_demod(
+                self.iq_array[start:end],
+                self.noise_threshold,
+                self.modulation_type,
+                self.modulation_order,
+                self.costas_loop_bandwidth,
+            )
         self.__invalidate_after_edit()
 
     def __invalidate_after_edit(self):

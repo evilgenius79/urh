@@ -65,7 +65,9 @@ class EditSignalAction(QUndoCommand):
             self.setText("Crop Signal")
             self.pre_crop_data = self.signal.iq_array[0 : self.start]
             self.post_crop_data = self.signal.iq_array[self.end :]
-            if self.cache_qad:
+            self.pre_crop_qad = self.post_crop_qad = None
+            if self.cache_qad and self.signal._qad is not None:
+                # There is no demodulated signal e.g. after undoing a parameter change
                 self.pre_crop_qad = self.signal._qad[0 : self.start]
                 self.post_crop_qad = self.signal._qad[self.end :]
         elif self.mode == EditAction.mute or self.mode == EditAction.filter:
@@ -177,7 +179,11 @@ class EditSignalAction(QUndoCommand):
                     (self.pre_crop_data, self.signal.iq_array.data, self.post_crop_data)
                 )
             )
-            if self.cache_qad:
+            if (
+                self.cache_qad
+                and self.pre_crop_qad is not None
+                and self.signal._qad is not None
+            ):
                 try:
                     self.signal._qad = np.concatenate(
                         (self.pre_crop_qad, self.signal._qad, self.post_crop_qad)
@@ -185,6 +191,8 @@ class EditSignalAction(QUndoCommand):
                 except ValueError:
                     self.signal._qad = None
                     logger.warning("Could not restore cached qad.")
+            else:
+                self.signal._qad = None
 
         elif self.mode == EditAction.paste or self.mode == EditAction.insert:
             self.signal.delete_range(

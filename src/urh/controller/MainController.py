@@ -419,9 +419,14 @@ class MainController(QMainWindow):
         else:
             sample_rate = self.project_manager.device_conf["sample_rate"]
 
-        signal = Signal(
-            filename, sig_name, sample_rate=sample_rate, timestamp=signal_timestamp
-        )
+        try:
+            signal = Signal(
+                filename, sig_name, sample_rate=sample_rate, timestamp=signal_timestamp
+            )
+        except Exception as e:
+            # e.g. a corrupt file or one with an unsupported format
+            Errors.exception(e)
+            return
 
         self.file_proxy_model.open_files.add(signal.filename)
         self.add_signal(signal, group_id)

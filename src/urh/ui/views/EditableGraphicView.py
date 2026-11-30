@@ -319,9 +319,10 @@ class EditableGraphicView(ZoomableGraphicView):
     @pyqtSlot()
     def on_copy_action_triggered(self):
         if self.something_is_selected:
+            # Copy the samples: a view of them would change with later edits
             self.stored_item = self.signal.iq_array[
                 int(self.selection_area.start) : int(self.selection_area.end)
-            ]
+            ].copy()
 
     @pyqtSlot()
     def on_paste_action_triggered(self):
