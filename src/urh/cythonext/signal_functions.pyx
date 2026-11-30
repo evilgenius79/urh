@@ -10,7 +10,7 @@ from libc.stdlib cimport malloc, free
 from urh.cythonext.util cimport IQ, iq, bit_array_to_number
 
 from cython.parallel import prange
-from libc.math cimport atan2, sqrt, M_PI, abs
+from libc.math cimport atan2, sqrt, M_PI, abs, cos, sin, fmod
 
 cdef extern from "math.h" nogil:
     float cosf(float x)
@@ -31,7 +31,7 @@ cdef float complex imag_unit = 1j
 cdef float NOISE_FSK_PSK = -4.0
 cdef float NOISE_ASK = 0.0
 
-cdef float get_noise_for_mod_type(str mod_type):
+cpdef float get_noise_for_mod_type(str mod_type):
     if mod_type == "ASK":
         return NOISE_ASK
     elif mod_type == "FSK":
@@ -89,11 +89,14 @@ cpdef __modulate(uint8_t[:] bits, uint32_t samples_per_symbol, str modulation_ty
 
     cdef float a = carrier_amplitude, f = carrier_frequency, phi = carrier_phase
 
-    cdef float f_previous = 0, phase_correction = 0
-    cdef float t = 0, current_arg = 0
+    cdef float f_previous = 0
+    # Time and phase are calculated with double precision: The phase 2*pi*f*t grows
+    # with the length of the message, so that single precision is not sufficient
+    cdef double t = 0, current_arg = 0, phase_correction = 0
 
     result = np.zeros((total_samples, 2), dtype=get_numpy_dtype(iq_type))
-    if num_bits == 0:
+    if total_symbols == 0:
+        # Less bits than one symbol: nothing to modulate
         return result
 
     cdef iq[:, ::1] result_view = result
@@ -111,16 +114,17 @@ cpdef __modulate(uint8_t[:] bits, uint32_t samples_per_symbol, str modulation_ty
         assert bits_per_symbol == 2
         bits = get_oqpsk_bits(bits)
 
-    cdef np.ndarray[np.float32_t, ndim=2] gauss_filtered_freqs_phases
+    cdef np.ndarray[np.float64_t, ndim=2] gauss_filtered_freqs_phases
     if is_gfsk:
         gauss_filtered_freqs_phases = get_gauss_filtered_freqs_phases(bits, parameters, total_symbols,
+                                                                      bits_per_symbol,
                                                                       samples_per_symbol, sample_rate, carrier_phase,
                                                                       start, gauss_bt, filter_width)
 
 
-    cdef float* phase_corrections = NULL
+    cdef double* phase_corrections = NULL
     if is_fsk and total_symbols > 0:
-        phase_corrections = <float*>malloc(total_symbols * sizeof(float))
+        phase_corrections = <double*>malloc(total_symbols * sizeof(double))
         phase_corrections[0] = 0.0
         for s_i in range(1, total_symbols):
             # Add phase correction to FSK modulation in order to prevent spiky jumps
@@ -131,8 +135,8 @@ cpdef __modulate(uint8_t[:] bits, uint32_t samples_per_symbol, str modulation_ty
             f_previous = parameters[prev_index]
 
             if f != f_previous:
-                t = (s_i*samples_per_symbol+start-1) / sample_rate
-                phase_corrections[s_i] = (phase_corrections[s_i-1] + 2 * M_PI * (f_previous-f) * t) % (2 * M_PI)
+                t = (s_i*samples_per_symbol+start-1) / <double>sample_rate
+                phase_corrections[s_i] = fmod(phase_corrections[s_i-1] + 2 * M_PI * (<double>f_previous-f) * t, 2 * M_PI)
             else:
                 phase_corrections[s_i] = phase_corrections[s_i-1]
 
@@ -156,14 +160,14 @@ cpdef __modulate(uint8_t[:] bits, uint32_t samples_per_symbol, str modulation_ty
             phi = parameters[index]
 
         for i in range(s_i * samples_per_symbol, (s_i+1)*samples_per_symbol):
-            t = (i+start) / sample_rate
+            t = (i+start) / <double>sample_rate
             if is_gfsk:
-                f = gauss_filtered_freqs_phases[i, 0]
-                phi = gauss_filtered_freqs_phases[i, 1]
-            current_arg = 2 * M_PI * f * t + phi + phase_correction
+                current_arg = 2 * M_PI * gauss_filtered_freqs_phases[i, 0] * t + gauss_filtered_freqs_phases[i, 1]
+            else:
+                current_arg = 2 * M_PI * f * t + phi + phase_correction
 
-            result_view[i, 0] = <iq>(a * cosf(current_arg))
-            result_view[i, 1] = <iq>(a * sinf(current_arg))
+            result_view[i, 0] = <iq>(a * cos(current_arg))
+            result_view[i, 1] = <iq>(a * sin(current_arg))
 
     if is_oqpsk:
         for i in range(0, samples_per_symbol):
@@ -193,13 +197,13 @@ cpdef uint8_t[:] get_oqpsk_bits(uint8_t[:] original_bits):
     return result
 
 
-cdef np.ndarray[np.float32_t, ndim=2] get_gauss_filtered_freqs_phases(uint8_t[:] bits,  float[:] parameters,
-                                                                     uint32_t num_symbols, uint32_t samples_per_symbol,
+cdef np.ndarray[np.float64_t, ndim=2] get_gauss_filtered_freqs_phases(uint8_t[:] bits,  float[:] parameters,
+                                                                     uint32_t num_symbols, uint16_t bits_per_symbol,
+                                                                     uint32_t samples_per_symbol,
                                                                      float sample_rate, float phi, uint32_t start,
                                                                      float gauss_bt, float filter_width):
     cdef int64_t i, s_i, index, num_values = num_symbols * samples_per_symbol
-    cdef np.ndarray[np.float32_t, ndim=1] frequencies = np.empty(num_values, dtype=np.float32)
-    cdef uint16_t bits_per_symbol = int(len(bits) // num_symbols)
+    cdef np.ndarray[np.float64_t, ndim=1] frequencies = np.empty(num_values, dtype=np.float64)
 
     for s_i in range(0, num_symbols):
         index = bit_array_to_number(bits, end=(s_i+1)*bits_per_symbol, start=s_i*bits_per_symbol)
@@ -207,9 +211,9 @@ cdef np.ndarray[np.float32_t, ndim=2] get_gauss_filtered_freqs_phases(uint8_t[:]
         for i in range(s_i * samples_per_symbol, (s_i+1)*samples_per_symbol):
             frequencies[i] = parameters[index]
 
-    cdef np.ndarray[np.float32_t, ndim=1] t = np.arange(start, start + num_values, dtype=np.float32) / sample_rate
-    cdef np.ndarray[np.float32_t, ndim=1] gfir = gauss_fir(sample_rate, samples_per_symbol,
-                                                           bt=gauss_bt, filter_width=filter_width)
+    cdef np.ndarray[np.float64_t, ndim=1] t = np.arange(start, start + num_values, dtype=np.float64) / sample_rate
+    cdef np.ndarray[np.float64_t, ndim=1] gfir = gauss_fir(sample_rate, samples_per_symbol,
+                                                           bt=gauss_bt, filter_width=filter_width).astype(np.float64)
 
     if len(frequencies) >= len(gfir):
         frequencies = np.convolve(frequencies, gfir, mode="same")
@@ -217,7 +221,10 @@ cdef np.ndarray[np.float32_t, ndim=2] get_gauss_filtered_freqs_phases(uint8_t[:]
         # Prevent dimension crash later, because gaussian finite impulse response is longer then param_vector
         frequencies = np.convolve(gfir, frequencies, mode="same")[:len(frequencies)]
 
-    cdef np.ndarray[np.float32_t, ndim=1] phases = np.zeros(len(frequencies), dtype=np.float32)
+    cdef np.ndarray[np.float64_t, ndim=1] phases = np.zeros(len(frequencies), dtype=np.float64)
+    if len(phases) == 0:
+        return np.column_stack((frequencies, phases))
+
     phases[0] = phi
     for i in range(0, len(phases) - 1):
          # Correct the phase to prevent spiky jumps

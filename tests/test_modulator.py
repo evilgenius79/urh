@@ -157,3 +157,92 @@ class TestModulator(unittest.TestCase):
         result = modulate_c(bits, 100, "GFSK", parameters, 1, 1, 40e3, 0, 1e6, 1000, 0)
 
         # result.tofile("/tmp/test_gfsk.complex")
+
+    def test_fewer_bits_than_one_symbol(self):
+        # Less bits than bits per symbol: there is no symbol to modulate.
+        # This used to end in a division by zero or in writing out of bounds.
+        parameters = array.array("f", [10e3, 20e3, 30e3, 40e3])
+        for modulation_type in ("ASK", "FSK", "PSK", "GFSK", "OQPSK"):
+            for bits in ([1], []):
+                result = modulate_c(
+                    array.array("B", bits),
+                    100,
+                    modulation_type,
+                    parameters,
+                    2,
+                    1,
+                    40e3,
+                    0,
+                    1e6,
+                    50,
+                    0,
+                )
+                self.assertEqual(result.shape, (50, 2), msg=modulation_type)
+                self.assertFalse(np.any(result), msg=modulation_type)
+
+    def __get_frequency(self, samples: np.ndarray, sample_rate: float) -> np.ndarray:
+        iq = samples[:, 0].astype(np.float64) + 1j * samples[:, 1].astype(np.float64)
+        return np.diff(np.unwrap(np.angle(iq))) * sample_rate / (2 * np.pi)
+
+    def test_gfsk_incomplete_symbol(self):
+        # Bits that do not fill a symbol are ignored and must not change
+        # which bits belong to the symbols before
+        parameters = array.array("f", [-20e3, -10e3, 10e3, 20e3])
+        for bits in ([1, 1], [1, 0], [0, 1], [0, 1, 1, 0], [1, 1, 0, 0, 1, 0]):
+            expected = modulate_c(
+                array.array("B", bits), 100, "GFSK", parameters, 2, 1, 0, 0, 1e6, 0, 0
+            )
+            self.assertEqual(expected.shape, (len(bits) // 2 * 100, 2))
+            for incomplete_symbol in ([0], [1]):
+                result = modulate_c(
+                    array.array("B", bits + incomplete_symbol),
+                    100,
+                    "GFSK",
+                    parameters,
+                    2,
+                    1,
+                    0,
+                    0,
+                    1e6,
+                    0,
+                    0,
+                )
+                self.assertTrue(np.array_equal(result, expected), msg=str(bits))
+
+    def test_precision_of_long_messages(self):
+        # The phase of the carrier grows with time, so the last symbols of a long
+        # message must be as accurate as the first ones
+        sample_rate, samples_per_symbol = 2e6, 2000
+        parameters = array.array("f", [95e3, 105e3])
+        # GFSK only reaches the frequency of a symbol if its neighbours are equal
+        bits_by_modulation = {
+            "FSK": array.array("B", [0, 1] * 1000),
+            "GFSK": array.array("B", [1] * 2000),
+        }
+        for modulation_type, bits in bits_by_modulation.items():
+            result = modulate_c(
+                bits,
+                samples_per_symbol,
+                modulation_type,
+                parameters,
+                1,
+                1,
+                100e3,
+                0,
+                sample_rate,
+                0,
+                0,
+            )
+            self.assertEqual(result.shape, (len(bits) * samples_per_symbol, 2))
+            for symbol in (2, 3, len(bits) - 4, len(bits) - 3):
+                start = symbol * samples_per_symbol
+                # Look at the middle of the symbol, away from the frequency change
+                frequency = self.__get_frequency(
+                    result[start + 800 : start + 1200], sample_rate
+                )
+                error = frequency - parameters[bits[symbol]]
+                self.assertLess(
+                    np.sqrt(np.mean(error**2)),
+                    200,
+                    msg="{} symbol {}".format(modulation_type, symbol),
+                )
