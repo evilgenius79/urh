@@ -122,7 +122,9 @@ def convert_bits_to_string(
     0 = bit, 1=hex, 2=ascii, 3=decimal 4=binary coded decimal (bcd)
     :param pad_zeros:
     :param lsb: Least Significant Bit   -> Reverse bits first
-    :param lsd: Least Significant Digit -> Reverse result at end
+    :param lsd: Least Significant Digit -> Reverse result at end.
+    An ASCII char is no digit but consists of two hex digits (nibbles),
+    so for ASCII these get reversed to show the chars of the hex view.
     :return:
     """
     bits_str = "".join(["1" if b else "0" for b in bits])
@@ -144,6 +146,13 @@ def convert_bits_to_string(
         bits_str = "".join(
             bits_str[max(i - 8, 0) : i] for i in range(len(bits_str), 0, -8)
         )
+
+    if lsd and output_view_type == 2:
+        # Reverse hex digits (nibbles) instead of the chars at end
+        bits_str = "".join(
+            reversed([bits_str[i : i + 4] for i in range(0, len(bits_str), 4)])
+        )
+        lsd = False
 
     if output_view_type == 0:  # bit
         result = bits_str

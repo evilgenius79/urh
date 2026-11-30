@@ -11,6 +11,7 @@ from urh.controller.CompareFrameController import CompareFrameController
 from urh.controller.MainController import MainController
 from urh.signalprocessing.FieldType import FieldType
 from urh.ui.views.LabelValueTableView import LabelValueTableView
+from urh.util import util
 
 
 class TestAnalysisTabGUI(QtTestCase):
@@ -411,6 +412,34 @@ class TestAnalysisTabGUI(QtTestCase):
         self.assertEqual(lbl.display_endianness, "little")
         model.setData(model.index(0, 3), "LSB/BE", role=Qt.ItemDataRole.EditRole)
         self.assertEqual(lbl.display_endianness, "big")
+
+    def test_label_value_table_ascii_order(self):
+        # ASCII "1561J" sent with the least significant hex digit of each char first,
+        # see https://github.com/jopohl/urh/issues/1098
+        message = self.cfc.proto_analyzer.messages[0]
+        message.plain_bits = util.hex2bit("13536313a4") + message.plain_bits[40:]
+        self.cfc.add_protocol_label(0, 39, 0, 0, edit_label_name=False)
+
+        model = self.cfc.ui.tblLabelValues.model()
+        self.assertEqual(model.rowCount(), 1)
+
+        expected = {
+            "MSB/BE": ("13536313a4", "\x13Sc\x13\xa4"),
+            "LSB/BE": ("25c8c6cac8", "%\xc8\xc6\xca\xc8"),
+            "LSD/BE": ("4a31363531", "J1651"),
+            "MSB/LE": ("a413635313", "\xa4\x13cS\x13"),
+            "LSB/LE": ("c8cac6c825", "\xc8\xca\xc6\xc8%"),
+            "LSD/LE": ("313536314a", "1561J"),
+        }
+        for order, (hex_value, ascii_value) in expected.items():
+            model.setData(model.index(0, 3), order, role=Qt.ItemDataRole.EditRole)
+            self.assertEqual(model.data(model.index(0, 3)), order)
+
+            model.setData(model.index(0, 2), 1, role=Qt.ItemDataRole.EditRole)
+            self.assertEqual(model.data(model.index(0, 4)), hex_value, msg=order)
+
+            model.setData(model.index(0, 2), 2, role=Qt.ItemDataRole.EditRole)
+            self.assertEqual(model.data(model.index(0, 4)), ascii_value, msg=order)
 
     def test_label_list_view(self):
         self.cfc.add_protocol_label(10, 20, 0, 0, False)

@@ -148,6 +148,78 @@ class TestUtil(QtTestCase):
             array.array("B", [0, 0, 0, 0, 1, 0, 0, 1, 1, 0, 1, 0, 1, 1, 1, 1]),
         )
 
+    def test_convert_bits_to_string_orders(self):
+        # ASCII "1561J" sent with the least significant hex digit of each char first,
+        # see https://github.com/jopohl/urh/issues/1098
+        bits = util.hex2bit("13536313a4")
+
+        # Orders [Bit/Byte] offered for a label in analysis with the expected hex view
+        orders = {
+            "MSB/BE": (dict(lsb=False, lsd=False, endianness="big"), "13536313a4"),
+            "LSB/BE": (dict(lsb=True, lsd=False, endianness="big"), "25c8c6cac8"),
+            "LSD/BE": (dict(lsb=False, lsd=True, endianness="big"), "4a31363531"),
+            "MSB/LE": (dict(lsb=False, lsd=False, endianness="little"), "a413635313"),
+            "LSB/LE": (dict(lsb=True, lsd=False, endianness="little"), "c8cac6c825"),
+            "LSD/LE": (dict(lsb=False, lsd=True, endianness="little"), "313536314a"),
+        }
+
+        for order, (kwargs, hex_str) in orders.items():
+            bit, hexa, ascii_, decimal, bcd = (
+                util.convert_bits_to_string(bits, view_type, pad_zeros=True, **kwargs)
+                for view_type in range(5)
+            )
+            self.assertEqual(hexa, hex_str, msg=order)
+
+            # ASCII shows the chars and BCD the digits of the hex view for every order
+            self.assertEqual(
+                ascii_,
+                "".join(chr(int(hex_str[i : i + 2], 16)) for i in range(0, 10, 2)),
+                msg=order,
+            )
+            self.assertEqual(
+                bcd,
+                "".join(c if c.isdigit() else util.BCD_ERROR_SYMBOL for c in hex_str),
+                msg=order,
+            )
+
+            if not kwargs["lsd"]:
+                self.assertEqual(
+                    bit,
+                    "".join("{0:04b}".format(int(c, 16)) for c in hex_str),
+                    msg=order,
+                )
+                self.assertEqual(decimal, str(int(hex_str, 16)), msg=order)
+            else:
+                # Least significant digit first for bit and decimal view:
+                # The digits (chars) of the MSB result are reversed
+                kwargs = dict(kwargs, lsd=False)
+                for view_type, result in ((0, bit), (3, decimal)):
+                    msb = util.convert_bits_to_string(
+                        bits, view_type, pad_zeros=True, **kwargs
+                    )
+                    self.assertEqual(result, msb[::-1], msg=order)
+
+        ascii_str = {
+            order: util.convert_bits_to_string(bits, 2, pad_zeros=True, **kwargs)
+            for order, (kwargs, _) in orders.items()
+        }
+        self.assertEqual(ascii_str["MSB/BE"], "\x13Sc\x13\xa4")
+        self.assertEqual(ascii_str["MSB/LE"], "\xa4\x13cS\x13")
+        self.assertEqual(ascii_str["LSD/BE"], "J1651")
+        self.assertEqual(ascii_str["LSD/LE"], "1561J")
+
+        # Label with 12 bits gets padded to full bytes for ASCII view
+        bits = util.hex2bit("143")
+        self.assertEqual(
+            util.convert_bits_to_string(bits, 2, pad_zeros=True, lsd=True), "\x03A"
+        )
+        self.assertEqual(
+            util.convert_bits_to_string(
+                bits, 2, pad_zeros=True, lsd=True, endianness="little"
+            ),
+            "A\x03",
+        )
+
     def test_native_backends_installed(self):
         from urh.util import util
 
