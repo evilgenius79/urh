@@ -182,7 +182,13 @@ class SimulatorExpressionParser(QObject):
 
         self.validate_attribute_node(left)
 
-        if not isinstance(right, (ast.Num, ast.Str, ast.Attribute)):
+        # ast.Num and ast.Str were removed in Python 3.14
+        is_number_or_string = (
+            isinstance(right, ast.Constant)
+            and isinstance(right.value, (int, float, str))
+            and not isinstance(right.value, bool)
+        )
+        if not (is_number_or_string or isinstance(right, ast.Attribute)):
             self.raise_syntax_error(
                 "the right-hand side of a comparison must be a number, a string or a label identifier",
                 right.lineno,

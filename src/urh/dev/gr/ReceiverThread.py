@@ -67,7 +67,7 @@ class ReceiverThread(AbstractBaseThread):
                     continue
 
                 try:
-                    tmp = np.fromstring(rcvd, dtype=np.complex64)
+                    tmp = np.frombuffer(rcvd, dtype=np.complex64)
 
                     num_samples = len(tmp)
                     if self.data is None:

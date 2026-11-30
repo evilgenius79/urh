@@ -59,7 +59,7 @@ class SpectrumThread(AbstractBaseThread):
                     continue
 
                 try:
-                    tmp = np.fromstring(rcvd, dtype=np.complex64)
+                    tmp = np.frombuffer(rcvd, dtype=np.complex64)
 
                     len_tmp = len(tmp)
 
@@ -80,8 +80,12 @@ class SpectrumThread(AbstractBaseThread):
                         self.y = w[idx].astype(np.float32)
 
                         self.data = np.zeros(len(self.data), dtype=np.complex64)
+                        # Only keep the newest samples if more than a buffer is left
+                        tmp = tmp[len(tmp) - len(tmp) % len(self.data) :]
                         self.data[0 : len(tmp)] = tmp
                         self.current_index = len(tmp)
+                        # These bytes were processed, do not process them again
+                        rcvd = b""
                         continue
 
                     self.data[self.current_index : self.current_index + len_tmp] = tmp

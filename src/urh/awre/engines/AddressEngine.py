@@ -535,14 +535,14 @@ class AddressEngine(Engine):
                         result[p2].add(val.tobytes())
                     elif (
                         p1_already_assigned
-                        and val.tostring()
+                        and val.tobytes()
                         != self.known_addresses_by_participant[p1].tobytes()
                     ):
-                        result[p2].add(val.tostring())
+                        result[p2].add(val.tobytes())
                     elif (
                         p2_already_assigned
-                        and val.tostring()
+                        and val.tobytes()
                         != self.known_addresses_by_participant[p2].tobytes()
                     ):
-                        result[p1].add(val.tostring())
+                        result[p1].add(val.tobytes())
         return result

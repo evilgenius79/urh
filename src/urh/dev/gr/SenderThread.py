@@ -76,7 +76,7 @@ class SenderThread(AbstractBaseThread):
                     self.data[
                         self.current_index : self.current_index
                         + self.samples_per_transmission
-                    ].tostring(),
+                    ].tobytes(),
                     (self.ip, self.gr_port),
                 )
                 self.current_index += self.samples_per_transmission

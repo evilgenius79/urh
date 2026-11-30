@@ -88,9 +88,7 @@ class SoundCard(Device):
     @classmethod
     def send_sync(cls, data):
         if cls.pyaudio_stream:
-            data_bytes = (
-                data.tostring() if isinstance(data, np.ndarray) else bytes(data)
-            )
+            data_bytes = data.tobytes() if isinstance(data, np.ndarray) else bytes(data)
             # pad with zeros if smaller than chunk size
             cls.pyaudio_stream.write(data_bytes.ljust(cls.CHUNK_SIZE * 8, b"\0"))
 
