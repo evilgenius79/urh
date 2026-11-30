@@ -354,3 +354,30 @@ class TestFlipperSub(QtTestCase):
         # the first two pauses are extended by an adjacent zero symbol (400 us)
         self.assertEqual(values[0:6], [400, -1200, 1200, -400, 400, -10400])
         self.assertEqual(values[-5:], [-15400, 250, -250, 500, -5000])
+
+    def test_frequency_fallback(self):
+        # A Flipper Zero file needs a frequency greater than zero
+        data = np.array([1, 1, -1, -1, 1, 1], dtype=np.float32)
+        expected = {
+            (None, None): 433920000,
+            (0, None): 433920000,
+            (0, 868e6): 868000000,
+            (None, 868e6): 868000000,
+            (315e6, 868e6): 315000000,
+        }
+        for (frequency, default_frequency), expected_frequency in expected.items():
+            filename = os.path.join(tempfile.mkdtemp(), "test.sub")
+            FileOperator.save_data(
+                IQArray(data, skip_conversion=True),
+                filename,
+                sample_rate=1e6,
+                num_channels=1,
+                frequency=frequency,
+                default_frequency=default_frequency,
+            )
+            with open(filename) as f:
+                self.assertIn(
+                    "Frequency: {}\n".format(expected_frequency),
+                    f.read(),
+                    msg=str((frequency, default_frequency)),
+                )

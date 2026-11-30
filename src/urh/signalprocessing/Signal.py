@@ -147,7 +147,15 @@ class Signal(QObject):
 
         params["center"] = (params["min"] + params["max"]) / 2
 
-        byte_frames = wav.readframes(num_frames * num_channels)
+        try:
+            byte_frames = wav.readframes(num_frames * num_channels)
+        finally:
+            wav.close()
+
+        # A file may end in the middle of a frame, e.g. an interrupted recording
+        frame_size = sample_width * num_channels
+        byte_frames = byte_frames[: len(byte_frames) // frame_size * frame_size]
+
         if sample_width == 3:
             num_samples = len(byte_frames) // (sample_width * num_channels)
             arr = np.empty((num_samples, num_channels, 4), dtype=np.uint8)
@@ -159,8 +167,6 @@ class Signal(QObject):
             data = arr.view(np.int32).flatten()
         else:
             data = np.frombuffer(byte_frames, dtype=params["fmt"])
-
-        wav.close()
 
         if num_channels not in (1, 2):
             raise ValueError(
@@ -572,7 +578,8 @@ class Signal(QObject):
         new_signal = Signal("", "New " + self.name)
 
         if new_data is None:
-            new_signal.iq_array = IQArray(self.iq_array[start:end])
+            # Copy the samples, otherwise editing one signal changes the other
+            new_signal.iq_array = IQArray(self.iq_array[start:end].copy())
             new_signal.__timestamp = self.timestamp + (start / self.sample_rate)
         else:
             new_signal.iq_array = IQArray(new_data)
@@ -732,6 +739,9 @@ class Signal(QObject):
         if self._qad is not None:
             if self.already_demodulated:
                 self._qad[start:end] = 0
+            elif self.modulation_type == "PSK":
+                # Demodulation of PSK depends on all samples before
+                self._qad = None
             else:
                 # Muted samples are noise, which has a special value in demodulated
                 # signals. For FSK and PSK it is not zero, zero would be data there.
@@ -749,8 +759,9 @@ class Signal(QObject):
 
     def filter_range(self, start: int, end: int, fir_filter: Filter):
         self.iq_array[start:end] = fir_filter.work(self.iq_array[start:end])
-        if self.already_demodulated:
-            # The demodulated signal is the real part of the samples here
+        if self.already_demodulated or self.modulation_type == "PSK":
+            # The demodulated signal is the real part of the samples or,
+            # for PSK, depends on all samples before
             self._qad = None
         elif self._qad is not None:
             # There is no demodulated signal yet e.g. after undoing a parameter change

@@ -10,6 +10,7 @@ from urh.controller.dialogs.ProtocolSniffDialog import ProtocolSniffDialog
 from urh.controller.widgets.DeviceSettingsWidget import DeviceSettingsWidget
 from urh.controller.widgets.ModulationSettingsWidget import ModulationSettingsWidget
 from urh.controller.widgets.SniffSettingsWidget import SniffSettingsWidget
+from urh.dev import config
 from urh.dev.BackendHandler import BackendHandler
 from urh.dev.EndlessSender import EndlessSender
 from urh.signalprocessing.IQArray import IQArray
@@ -504,6 +505,16 @@ class SimulatorDialog(QDialog):
         )
         self.__set_rx_scene()
 
+    def __get_rx_frequency(self):
+        """
+        :return: Frequency of the receiving device, None if it has none (e.g. sound card)
+        """
+        rx_device = self.simulator.sniffer.rcv_device
+        device_conf = config.DEVICE_CONFIG.get(
+            rx_device.name, config.DEVICE_CONFIG["Fallback"]
+        )
+        return rx_device.frequency if "center_freq" in device_conf else None
+
     @pyqtSlot()
     def on_btn_save_rx_clicked(self):
         rx_device = self.simulator.sniffer.rcv_device
@@ -516,6 +527,7 @@ class SimulatorDialog(QDialog):
                 data,
                 sample_rate=rx_device.sample_rate,
                 parent=self,
+                frequency=self.__get_rx_frequency(),
             )
             if filename:
                 # File was already written in the format given by its extension

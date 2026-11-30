@@ -302,8 +302,11 @@ def save_data(
             # Flipper Zero files contain demodulated data, so demodulate IQ data first
             data = IQArray(demodulate_ook(data), skip_conversion=True)
 
-        if frequency is None:
-            frequency = 433920000 if default_frequency is None else default_frequency
+        if not frequency or frequency <= 0:
+            # A Flipper Zero file needs a frequency
+            frequency = default_frequency
+        if not frequency or frequency <= 0:
+            frequency = 433920000
 
         data.export_to_sub(
             filename,

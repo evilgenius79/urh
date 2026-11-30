@@ -99,6 +99,45 @@ class ProtocolSniffer(ProtocolAnalyzer, QObject):
         ] = data[:n]
         self.__current_buffer_index += n
 
+    def __is_signal(self, data) -> np.ndarray:
+        """
+        :return: for each sample whether its magnitude is above the noise threshold
+        """
+        samples = np.asarray(data, dtype=np.float64)
+        return np.sum(samples**2, axis=1) > self.signal.noise_threshold**2
+
+    def __get_end_of_signal(self, data) -> int:
+        """
+        Find the end of a message in data that is below noise as a whole.
+
+        :return: number of samples at the start of the data that belong to the message
+        """
+        symbol_length = max(1, self.signal.samples_per_symbol)
+        is_signal = self.__is_signal(data[: 10 * symbol_length])
+        indices = np.flatnonzero(is_signal)
+        # Single samples above the threshold are noise, a message ends with a symbol
+        if len(indices) == 0 or np.mean(is_signal[: symbol_length // 4 + 1]) < 0.8:
+            return 0
+
+        return int(indices[-1]) + 1
+
+    def __get_start_of_signal(self, data, max_length: int) -> int:
+        """
+        Find the start of a message at the end of data that is below noise as a whole.
+
+        :return: index of the first sample of the message, len(data) if there is none
+        """
+        symbol_length = max(1, self.signal.samples_per_symbol)
+        is_signal = self.__is_signal(data[max(0, len(data) - max_length) :])
+        # Only if the data ends with signal, single samples above threshold are noise
+        if (
+            len(is_signal) == 0
+            or np.mean(is_signal[len(is_signal) - symbol_length // 4 - 1 :]) < 0.8
+        ):
+            return len(data)
+
+        return len(data) - len(is_signal) + int(np.flatnonzero(is_signal)[0])
+
     def __clear_buffer(self):
         self.__current_buffer_index = 0
         # Range of the buffer without silence before and after the message(s)
@@ -113,6 +152,9 @@ class ProtocolSniffer(ProtocolAnalyzer, QObject):
             None, self.rcv_device.data_type, int(self.BUFFER_SIZE_MB * 1000 * 1000 / 8)
         )
         self.__clear_buffer()
+        # Do not use data of another device or a previous session
+        self.__last_silent_data = None
+        self.pause_length = 0
 
     def decoded_to_string(self, view: int, start=0, include_timestamps=True):
         result = []
@@ -164,6 +206,9 @@ class ProtocolSniffer(ProtocolAnalyzer, QObject):
             self.__init_buffer()
 
     def sniff(self):
+        self.__clear_buffer()
+        self.__last_silent_data = None
+        self.pause_length = 0
         self.is_running = True
         self.rcv_device.start()
         self.sniff_thread = Thread(target=self.check_for_data, daemon=True)
@@ -241,6 +286,16 @@ class ProtocolSniffer(ProtocolAnalyzer, QObject):
             if not self.__buffer_is_full():
                 return
         else:
+            if self.pause_length == 0 and self.__current_buffer_index > 0:
+                # First data below noise after a message: The message may end
+                # at the start of this data, so add its samples up to the last one
+                # with signal to the message
+                num_signal_samples = self.__get_end_of_signal(data)
+                if num_signal_samples > 0:
+                    self.__add_to_buffer(data[:num_signal_samples])
+                    self.__signal_end = self.__current_buffer_index
+                    data = data[num_signal_samples:]
+
             # Do not add more silence to the buffer than was received together with
             # the message: Silence may be zeros of the message (OOK), so a message is
             # only complete after a pause of this length
@@ -251,8 +306,12 @@ class ProtocolSniffer(ProtocolAnalyzer, QObject):
                 if not self.__buffer_is_full():
                     return
             else:
-                # Copy the data, because the device overwrites its buffer
-                self.__last_silent_data = np.array(data)
+                # The next message may start at the end of this data.
+                # Copy it, because the device overwrites its buffer.
+                start = self.__get_start_of_signal(data, min_pause_length)
+                self.__last_silent_data = (
+                    np.array(data[start:]) if start < len(data) else None
+                )
 
         if self.__current_buffer_index == 0:
             return

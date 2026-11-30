@@ -1,4 +1,5 @@
 import time
+from unittest import mock
 
 import numpy as np
 from PyQt6.QtTest import QTest
@@ -192,4 +193,50 @@ class TestProtocolSniffer(QtTestCase):
         self.__feed(
             sniffer, (stream[i : i + 10000] for i in range(0, len(stream), 10000))
         )
+        self.assertEqual(sniffer.plain_bits_str, [bits])
+
+    def test_message_end_at_start_of_received_data(self):
+        bits = "1100101011010011101000111"
+        message = self.__get_modulator().modulate(list(map(int, bits)), 0).data
+        silence = np.zeros((30000, 2), dtype=np.float32)
+
+        # The message ends shortly after the start of device data,
+        # so that this data is below noise as a whole
+        for num_samples in (100, 150, 400):
+            lead = 20000 - len(message) + num_samples
+            stream = np.concatenate((silence[:lead], message, silence))
+            sniffer = self.__get_sniffer()
+            self.__feed(
+                sniffer, (stream[i : i + 10000] for i in range(0, len(stream), 10000))
+            )
+            self.assertEqual(sniffer.plain_bits_str, [bits], msg=str(num_samples))
+
+    def test_noise_before_message_is_not_demodulated(self):
+        bits = "1100101011010011101000111"
+        message = self.__get_modulator().modulate(list(map(int, bits)), 0).data
+        rng = np.random.RandomState(7)
+        # Noise slightly below the threshold of 0.1, many samples are above it
+        noise = rng.normal(0, 0.05, (10000, 2)).astype(np.float32)
+        silence = np.zeros((30000, 2), dtype=np.float32)
+
+        sniffer = self.__get_sniffer()
+        self.__feed(sniffer, [noise, message, silence[:10000], silence[:10000]])
+        self.assertEqual(sniffer.plain_bits_str, [bits])
+
+    def test_no_data_of_previous_session(self):
+        bits = "1100101011010011101000111"
+        message = self.__get_modulator().modulate(list(map(int, bits)), 0).data
+        silence = np.zeros((10000, 2), dtype=np.float32)
+        # Ends with signal, so it is kept for a message that may follow
+        old_data = np.concatenate((silence[:9900], message[:100]))
+
+        sniffer = self.__get_sniffer()
+        self.__feed(sniffer, [old_data])
+        with mock.patch.object(sniffer.rcv_device, "start"):
+            with mock.patch.object(sniffer, "check_for_data"):
+                sniffer.sniff()
+                sniffer.sniff_thread.join()
+        sniffer.is_running = False
+
+        self.__feed(sniffer, [message, silence])
         self.assertEqual(sniffer.plain_bits_str, [bits])

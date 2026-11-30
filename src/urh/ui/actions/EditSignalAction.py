@@ -160,9 +160,13 @@ class EditSignalAction(QUndoCommand):
                     self.signal._qad = np.insert(
                         self.signal._qad, self.start, self.orig_qad_part
                     )
-                except ValueError:
+                except (ValueError, TypeError):
                     self.signal._qad = None
                     logger.warning("Could not restore cached qad.")
+            else:
+                # Nothing to restore, so the demodulated signal of the edited
+                # data must not be kept
+                self.signal._qad = None
 
         elif self.mode == EditAction.mute or self.mode == EditAction.filter:
             self.signal.iq_array[self.start : self.end] = self.orig_data_part
@@ -172,6 +176,14 @@ class EditSignalAction(QUndoCommand):
                 except (ValueError, TypeError):
                     self.signal._qad = None
                     logger.warning("Could not restore cached qad.")
+            else:
+                self.signal._qad = None
+
+            if not self.signal.already_demodulated and (
+                self.signal.modulation_type == "PSK"
+            ):
+                # Demodulation of PSK depends on all samples before
+                self.signal._qad = None
 
         elif self.mode == EditAction.crop:
             self.signal.iq_array = IQArray(
