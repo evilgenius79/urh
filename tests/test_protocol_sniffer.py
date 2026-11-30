@@ -114,3 +114,37 @@ class TestProtocolSniffer(QtTestCase):
             next_msg_timestamp = (
                 msg.timestamp + len(packages[i]) / modulator.sample_rate
             )
+
+    def test_automatic_center(self):
+        samples_per_symbol = 100
+        sniffer = ProtocolSniffer(
+            samples_per_symbol=samples_per_symbol,
+            center=0.25,
+            center_spacing=0.1,
+            noise=0.1,
+            tolerance=2,
+            modulation_type="ASK",
+            bits_per_symbol=1,
+            device=NetworkSDRInterfacePlugin.NETWORK_SDR_NAME,
+            backend_handler=BackendHandler(),
+            network_raw_mode=True,
+        )
+        sniffer.automatic_center = True
+        # sniff thread calls this method with new samples from device
+        demodulate_data = sniffer._ProtocolSniffer__demodulate_data
+        pause = np.zeros((10 * samples_per_symbol, 2), dtype=np.float32)
+
+        # No center can be detected for a pulse with constant amplitude,
+        # this must not stop sniffing but demodulate with current center
+        demodulate_data(np.full((5 * samples_per_symbol, 2), 0.5, dtype=np.float32))
+        demodulate_data(pause)
+        self.assertEqual(sniffer.signal.center, 0.25)
+        self.assertEqual(sniffer.plain_bits_str, ["11111"])
+
+        # Center is detected between the two amplitudes
+        symbols = np.repeat([0.9, 0.6] * 4, samples_per_symbol).astype(np.float32)
+        demodulate_data(np.column_stack((symbols, symbols)))
+        demodulate_data(pause)
+        self.assertGreater(sniffer.signal.center, 0.6)
+        self.assertLess(sniffer.signal.center, 0.9)
+        self.assertEqual(sniffer.plain_bits_str, ["11111", "10101010"])

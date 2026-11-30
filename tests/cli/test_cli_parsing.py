@@ -1,11 +1,15 @@
 import os
+import shlex
 import shutil
 import tempfile
 
 from tests.QtTestCase import QtTestCase
+from urh import settings
 from urh.cli import urh_cli
 from urh.dev.BackendHandler import Backends
 from urh.dev.VirtualDevice import Mode
+from urh.signalprocessing.Encoding import Encoding
+from urh.signalprocessing.Message import Message
 
 
 class TestCLIParsing(QtTestCase):
@@ -123,6 +127,17 @@ class TestCLIParsing(QtTestCase):
         self.assertEqual(device.frequency, 133.7e6)
         self.assertEqual(device.mode, Mode.send)
 
+    def test_build_device_with_dc_correction(self):
+        base_args = "--device HackRF --frequency 133.7e6 --sample-rate 2.5e6 -rx --raw"
+        args = self.parser.parse_args(base_args.split())
+        device = urh_cli.build_device_from_args(args)
+        self.assertFalse(device.apply_dc_correction)
+
+        for option in ("-dc", "--dc-correction"):
+            args = self.parser.parse_args(base_args.split() + [option])
+            device = urh_cli.build_device_from_args(args)
+            self.assertTrue(device.apply_dc_correction)
+
     def test_build_protocol_sniffer_from_args(self):
         args = self.parser.parse_args(
             "--device HackRF --frequency 50e3 --sample-rate 2.5e6 -rx "
@@ -147,6 +162,64 @@ class TestCLIParsing(QtTestCase):
         self.assertEqual(sniffer.signal.noise_threshold, 0.1234)
         self.assertEqual(sniffer.signal.center, 0.5)
         self.assertEqual(sniffer.signal.tolerance, 42)
+        self.assertFalse(sniffer.adaptive_noise)
+        self.assertFalse(sniffer.automatic_center)
+        self.assertFalse(sniffer.rcv_device.apply_dc_correction)
+
+    def test_build_protocol_sniffer_with_rx_options(self):
+        base_args = (
+            "--device HackRF --frequency 50e3 --sample-rate 2.5e6 -rx "
+            "-sps 100 --center 0.5 --noise 0.1 --tolerance 5 -cs 0.1 -bps 1 "
+        )
+        args = self.parser.parse_args(
+            (base_args + "--adaptive-noise --automatic-center --dc-correction").split()
+        )
+        sniffer = urh_cli.build_protocol_sniffer_from_args(args)
+        self.assertTrue(sniffer.adaptive_noise)
+        self.assertTrue(sniffer.automatic_center)
+        self.assertTrue(sniffer.rcv_device.apply_dc_correction)
+
+        args = self.parser.parse_args((base_args + "--automatic-center").split())
+        sniffer = urh_cli.build_protocol_sniffer_from_args(args)
+        self.assertFalse(sniffer.adaptive_noise)
+        self.assertTrue(sniffer.automatic_center)
+        self.assertFalse(sniffer.rcv_device.apply_dc_correction)
+
+        args = self.parser.parse_args((base_args + "-dc").split())
+        sniffer = urh_cli.build_protocol_sniffer_from_args(args)
+        self.assertFalse(sniffer.adaptive_noise)
+        self.assertFalse(sniffer.automatic_center)
+        self.assertTrue(sniffer.rcv_device.apply_dc_correction)
+
+        # -a and -c could always be combined to -ac, this must keep working
+        args = self.parser.parse_args((base_args + "-ac 0.25").split())
+        sniffer = urh_cli.build_protocol_sniffer_from_args(args)
+        self.assertTrue(sniffer.adaptive_noise)
+        self.assertFalse(sniffer.automatic_center)
+        self.assertEqual(sniffer.signal.center, 0.25)
+
+    def test_build_protocol_sniffer_with_relative_noise(self):
+        base_args = (
+            "--device HackRF --frequency 50e3 --sample-rate 2.5e6 -rx "
+            "-sps 100 --center 0.5 --tolerance 5 -cs 0.1 -bps 1 "
+        )
+        args = self.parser.parse_args((base_args + "--noise 5%").split())
+        sniffer = urh_cli.build_protocol_sniffer_from_args(args)
+        # Same as entering a noise of 0.05 in sniff dialog of GUI:
+        # HackRF delivers signed 8 bit samples, so maximum magnitude is sqrt(2*128^2)
+        self.assertAlmostEqual(sniffer.signal.noise_threshold_relative, 0.05)
+        self.assertAlmostEqual(
+            sniffer.signal.noise_threshold, 0.05 * (2 * 128**2) ** 0.5, places=4
+        )
+
+        # Without percent sign noise is still an absolute value
+        args = self.parser.parse_args((base_args + "--noise 5").split())
+        sniffer = urh_cli.build_protocol_sniffer_from_args(args)
+        self.assertEqual(sniffer.signal.noise_threshold, 5)
+
+        for invalid_noise in ("abc", "abc%", "%"):
+            with self.assertRaises(SystemExit):
+                self.parser.parse_args((base_args + "--noise " + invalid_noise).split())
 
     def test_build_encoding_from_args(self):
         args = self.parser.parse_args(
@@ -154,6 +227,110 @@ class TestCLIParsing(QtTestCase):
         )
         encoding = urh_cli.build_encoding_from_args(args)
         self.assertEqual(len(encoding.chain), 2)
+
+        # Encoding from help text
+        args = self.parser.parse_args(
+            [
+                "--device",
+                "HackRF",
+                "--frequency",
+                "50e3",
+                "--sample-rate",
+                "2.5e6",
+                "--encoding",
+                "Manchester I,Edge Trigger",
+            ]
+        )
+        encoding = urh_cli.build_encoding_from_args(args)
+        self.assertEqual(encoding.get_chain(), ["Manchester I", "Edge Trigger"])
+        message = Message.from_plain_bits_str("1100")
+        message.decoder = encoding
+        self.assertEqual(message.encoded_bits_str, "01011010")
+
+    def test_help(self):
+        # every option needs a description
+        for action in self.parser._actions:
+            self.assertTrue(action.help, msg=action.dest)
+
+        help_text = " ".join(self.parser.format_help().split())
+        for option in ("--dc-correction", "--automatic-center", "--adaptive-noise"):
+            self.assertIn(option, help_text)
+
+        # all steps of an encoding are named in help
+        encoding_steps = [
+            getattr(settings, name)
+            for name in dir(settings)
+            if name.startswith("DECODING_") and name != "DECODING_DISABLED_PREFIX"
+        ]
+        self.assertGreater(len(encoding_steps), 0)
+        for step in encoding_steps:
+            self.assertIn(step, help_text)
+            self.assertEqual(Encoding(["Test", step]).get_chain()[1], step)
+
+    def test_examples_from_help(self):
+        examples = [
+            line.strip()
+            for line in self.parser.format_help().splitlines()
+            if line.strip().startswith("urh_cli ")
+        ]
+        self.assertEqual(len(examples), 2)
+
+        args = self.parser.parse_args(shlex.split(examples[0])[1:])
+        self.assertTrue(args.receive)
+        self.assertFalse(args.transmit)
+        self.assertEqual(args.receive_time, -1)
+        self.assertTrue(args.hex)
+        for name, default in (
+            ("center_spacing", urh_cli.DEFAULT_CENTER_SPACING),
+            ("tolerance", urh_cli.DEFAULT_TOLERANCE),
+            ("bits_per_symbol", 1),
+        ):
+            # not given in example, set default like in main()
+            self.assertIsNone(getattr(args, name))
+            setattr(args, name, default)
+        sniffer = urh_cli.build_protocol_sniffer_from_args(args)
+        self.assertEqual(sniffer.rcv_device.name, "hackrf")
+        self.assertEqual(sniffer.rcv_device.frequency, 433.92e6)
+        self.assertEqual(sniffer.rcv_device.sample_rate, 2e6)
+        self.assertEqual(sniffer.rcv_device.gain, 14)
+        self.assertEqual(sniffer.rcv_device.if_gain, 32)
+        self.assertEqual(sniffer.rcv_device.baseband_gain, 20)
+        self.assertTrue(sniffer.rcv_device.apply_dc_correction)
+        self.assertEqual(sniffer.signal.modulation_type, "ASK")
+        self.assertEqual(sniffer.signal.samples_per_symbol, 500)
+        self.assertEqual(sniffer.signal.center, 0.05)
+        self.assertAlmostEqual(sniffer.signal.noise_threshold_relative, 0.03)
+
+        args = self.parser.parse_args(shlex.split(examples[1])[1:])
+        self.assertTrue(args.transmit)
+        self.assertFalse(args.receive)
+        for name, default in (
+            ("carrier_frequency", urh_cli.DEFAULT_CARRIER_FREQUENCY),
+            ("carrier_amplitude", urh_cli.DEFAULT_CARRIER_AMPLITUDE),
+            ("carrier_phase", urh_cli.DEFAULT_CARRIER_PHASE),
+        ):
+            # not given in example, set default like in main()
+            self.assertIsNone(getattr(args, name))
+            setattr(args, name, default)
+        device = urh_cli.build_device_from_args(args)
+        self.assertEqual(device.name, "HackRF")
+        self.assertEqual(device.mode, Mode.send)
+        self.assertEqual(device.gain, 14)
+        self.assertEqual(device.if_gain, 40)
+        modulator = urh_cli.build_modulator_from_args(args)
+        self.assertEqual(modulator.modulation_type, "FSK")
+        self.assertEqual(modulator.samples_per_symbol, 100)
+        self.assertEqual(list(modulator.parameters), [-20e3, 20e3])
+        messages = urh_cli.read_messages_to_send(args)
+        self.assertEqual(len(messages), 2)
+        self.assertEqual(messages[0].plain_bits_str, "1010101011001100")
+        self.assertEqual(messages[0].pause, 0.1 * 2e6)
+        self.assertEqual(messages[1].plain_bits_str, "1010101011110000")
+        self.assertEqual(messages[1].pause, 0.25 * 2e6)
+        samples = urh_cli.modulate_messages(messages, modulator)
+        self.assertEqual(
+            len(samples), 2 * 16 * 100 + messages[0].pause + messages[1].pause
+        )
 
     def test_read_messages_to_send(self):
         args = self.parser.parse_args(

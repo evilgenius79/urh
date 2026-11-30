@@ -18,6 +18,10 @@ DEFAULT_CENTER = 0
 DEFAULT_CENTER_SPACING = 0.1
 DEFAULT_TOLERANCE = 5
 
+# How often RX mode looks for new messages (in seconds).
+# The protocol sniffer checks for new data from the device in the same interval.
+RECEIVE_POLL_INTERVAL = 0.01
+
 cli_exe = sys.executable if hasattr(sys, "frozen") else sys.argv[0]
 cur_dir = os.path.realpath(os.path.dirname(os.path.realpath(cli_exe)))
 SRC_DIR = os.path.realpath(os.path.join(cur_dir, "..", ".."))
@@ -48,18 +52,66 @@ except ImportError:
 
     os.chdir(old_dir)
 
+from urh import settings
+from urh.dev import config
 from urh.dev.BackendHandler import BackendHandler
 from urh.signalprocessing.Modulator import Modulator
 from urh.dev.VirtualDevice import VirtualDevice
 from urh.signalprocessing.ProtocolSniffer import ProtocolSniffer
 from urh.util import Logger
-from urh.settings import PAUSE_SEP
+from urh.settings import PAUSE_SEP, PROJECT_FILE
 from urh.util.Logger import logger
 from urh.signalprocessing.Encoding import Encoding
 from urh.signalprocessing.ProtocolAnalyzer import ProtocolAnalyzer
 
 DEVICES = BackendHandler.DEVICE_NAMES
 MODULATIONS = Modulator.MODULATION_TYPES
+
+ENCODING_STEPS = (
+    settings.DECODING_INVERT,
+    settings.DECODING_DIFFERENTIAL,
+    settings.DECODING_EDGE,
+    settings.DECODING_BITORDER,
+    settings.DECODING_ENOCEAN,
+)
+ENCODING_STEPS_WITH_PARAMETER = (
+    settings.DECODING_REDUNDANCY,
+    settings.DECODING_DATAWHITENING,
+    settings.DECODING_CARRIER,
+    settings.DECODING_SUBSTITUTION,
+    settings.DECODING_EXTERNAL,
+    settings.DECODING_CUT,
+    settings.DECODING_MORSE,
+)
+
+EPILOG = """
+examples:
+  Receive ASK messages with a HackRF until Ctrl+C is pressed and print them as hex:
+    urh_cli -d HackRF -f 433.92e6 -s 2e6 -g 14 -if 32 -bb 20 -rx -rt -1 -mo ASK -sps 500 -c 0.05 -n 3% -dc --hex
+
+  Send two FSK messages with a HackRF, the first one is followed by a pause of 100 milliseconds:
+    urh_cli -d HackRF -f 433.92e6 -s 2e6 -g 14 -if 40 -tx -mo FSK -sps 100 -pm -20000 20000 -m 1010101011001100/100ms 1010101011110000
+
+receiving messages (-rx):
+  A message is written as soon as its end is detected, that is, when the received
+  samples fall below the noise threshold (--noise). If the threshold is lower than the
+  idle level of the SDR, no end is detected and messages are not written before the
+  receive buffer is full. This can take many seconds.
+  The default threshold of {default_noise} is lower than the smallest sample value different from
+  zero of SDRs which deliver integer samples (see below), so give --noise for them.
+  A DC offset raises the idle level, enable DC correction (-dc) to remove it.
+  GUI applies DC correction by default.
+
+sample formats:
+  An absolute noise threshold (--noise without %) and the IQ data of raw mode (-r) refer
+  to the samples as they are delivered by the SDR. For the native device backend these are
+    signed  8 bit integers (-128 to 127):      HackRF, Rad1o, RTL-SDR, RTL-TCP
+    signed 16 bit integers (-32768 to 32767):  BladeRF, PlutoSDR, SDRPlay
+    32 bit floats (-1 to 1):                   AirSpy, LimeSDR, SoundCard, USRP
+  With the gnuradio device backend samples are always 32 bit floats.
+""".format(
+    default_noise=DEFAULT_NOISE
+)
 
 
 def cli_progress_bar(value, end_value, bar_length=20, title="Percent"):
@@ -145,6 +197,7 @@ def build_device_from_args(arguments: argparse.Namespace):
     )
 
     result.freq_correction = arguments.frequency_correction
+    result.apply_dc_correction = arguments.dc_correction
     if arguments.device_identifier is not None:
         try:
             result.device_number = int(arguments.device_identifier)
@@ -156,26 +209,50 @@ def build_device_from_args(arguments: argparse.Namespace):
     return result
 
 
+def noise_threshold(value: str):
+    """
+    Type of the --noise option.
+    A plain number is an absolute threshold and converted to float.
+    A number followed by % is relative to the maximum magnitude of the device's samples.
+    It is returned as string, because the device is not known when parsing arguments.
+    """
+    if value.endswith("%"):
+        float(value[:-1])
+        return value
+    return float(value)
+
+
 def build_protocol_sniffer_from_args(arguments: argparse.Namespace):
     bh = build_backend_handler_from_args(arguments)
+
+    noise = arguments.noise
+    relative_noise = None
+    if isinstance(noise, str) and noise.endswith("%"):
+        relative_noise = float(noise[:-1]) / 100
+        noise = 0
 
     result = ProtocolSniffer(
         arguments.samples_per_symbol,
         arguments.center,
         arguments.center_spacing,
-        arguments.noise,
+        noise,
         arguments.tolerance,
         arguments.modulation_type,
         arguments.bits_per_symbol,
         arguments.device.lower(),
         bh,
     )
+    if relative_noise is not None:
+        # Like in GUI: relative to the maximum magnitude of the device's sample format
+        result.signal.noise_threshold_relative = relative_noise
+
     result.rcv_device.frequency = arguments.frequency
     result.rcv_device.sample_rate = arguments.sample_rate
     result.rcv_device.bandwidth = (
         arguments.sample_rate if arguments.bandwidth is None else arguments.bandwidth
     )
     result.rcv_device.freq_correction = arguments.frequency_correction
+    result.rcv_device.apply_dc_correction = arguments.dc_correction
     if arguments.gain is not None:
         result.rcv_device.gain = arguments.gain
     if arguments.if_gain is not None:
@@ -194,6 +271,7 @@ def build_protocol_sniffer_from_args(arguments: argparse.Namespace):
 
     result.rcv_device.fatal_error_occurred.connect(on_fatal_device_error_occurred)
     result.adaptive_noise = arguments.adaptive_noise
+    result.automatic_center = arguments.automatic_center
     return result
 
 
@@ -296,9 +374,19 @@ def parse_project_file(file_path: str):
 def create_parser():
     parser = argparse.ArgumentParser(
         description="This is the Command Line Interface for the Universal Radio Hacker.",
+        epilog=EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
         add_help=False,
     )
-    parser.add_argument("project_file", nargs="?", default=None)
+    parser.add_argument(
+        "project_file",
+        nargs="?",
+        default=None,
+        help="Optional URH project file ({}). Device, frequency, sample rate, "
+        "bandwidth, gains, samples per symbol, center, center spacing, noise, "
+        "tolerance, bits per symbol and the carrier settings are read from it "
+        "when they are not given as option.".format(PROJECT_FILE),
+    )
 
     group1 = parser.add_argument_group(
         "Software Defined Radio Settings", "Configure Software Defined Radio options"
@@ -311,60 +399,96 @@ def create_parser():
         help="Choose a Software Defined Radio. Allowed values are "
         + ", ".join(DEVICES),
     )
-    group1.add_argument("-di", "--device-identifier")
     group1.add_argument(
-        "-db", "--device-backend", choices=["native", "gnuradio"], default="native"
+        "-di",
+        "--device-identifier",
+        help="Choose the SDR to use when several are connected. "
+        "A number is used as device index (e.g. for RTL-SDR), "
+        "anything else as serial number of the device.",
+    )
+    group1.add_argument(
+        "-db",
+        "--device-backend",
+        choices=["native", "gnuradio"],
+        default="native",
+        help="Backend for accessing the SDR (default: %(default)s)",
     )
     group1.add_argument(
         "-f",
         "--frequency",
         type=float,
-        help="Center frequency the SDR shall be tuned to",
+        help="Center frequency the SDR shall be tuned to in Hz e.g. 433.92e6",
     )
-    group1.add_argument("-s", "--sample-rate", type=float, help="Sample rate to use")
+    group1.add_argument(
+        "-s",
+        "--sample-rate",
+        type=float,
+        help="Sample rate to use in samples per second e.g. 2e6",
+    )
     group1.add_argument(
         "-b",
         "--bandwidth",
         type=float,
-        help="Bandwidth to use (defaults to sample rate)",
+        help="Bandwidth to use in Hz (defaults to sample rate)",
     )
-    group1.add_argument("-g", "--gain", type=int, help="RF gain the SDR shall use")
+    group1.add_argument(
+        "-g",
+        "--gain",
+        type=int,
+        help="RF gain the SDR shall use (default: {}). "
+        "Allowed values depend on the SDR.".format(config.DEFAULT_GAIN),
+    )
     group1.add_argument(
         "-if",
         "--if-gain",
         type=int,
-        help="IF gain to use (only supported for some SDRs)",
+        help="IF gain to use (default: {}, only supported for some SDRs)".format(
+            config.DEFAULT_IF_GAIN
+        ),
     )
     group1.add_argument(
         "-bb",
         "--baseband-gain",
         type=int,
-        help="Baseband gain to use (only supported for some SDRs)",
+        help="Baseband gain to use (default: {}, only supported for some SDRs)".format(
+            config.DEFAULT_BB_GAIN
+        ),
     )
     group1.add_argument(
         "-a",
         "--adaptive-noise",
         action="store_true",
-        help="Use adaptive noise when receiving.",
+        help="Use adaptive noise when receiving: Whenever the received samples "
+        "are below the noise threshold, it is adapted to their level. "
+        "Used for RX only.",
+    )
+    group1.add_argument(
+        "-dc",
+        "--dc-correction",
+        action="store_true",
+        help="Apply DC correction when receiving, that is, "
+        "subtract the mean value from the received samples. "
+        "Only supported by the native device backend. Used for RX only.",
     )
     group1.add_argument(
         "-fcorr",
         "--frequency-correction",
         default=1,
         type=int,
-        help="Set the frequency correction for SDR (if supported)",
+        help="Set the frequency correction in ppm for SDR (if supported, "
+        "default: %(default)s)",
     )
 
     group2 = parser.add_argument_group(
         "Modulation/Demodulation settings",
-        "Configure the Modulator/Demodulator. Not required in raw mode."
-        "In case of RX there are additional demodulation options.",
+        "Configure the Modulator (TX) and the Demodulator (RX). "
+        "Not required in raw mode.",
     )
     group2.add_argument(
         "-cf",
         "--carrier-frequency",
         type=float,
-        help="Carrier frequency in Hertz (default: {})".format(
+        help="Carrier frequency in Hertz (default: {}). Used for TX only.".format(
             DEFAULT_CARRIER_FREQUENCY
         ),
     )
@@ -372,13 +496,16 @@ def create_parser():
         "-ca",
         "--carrier-amplitude",
         type=float,
-        help="Carrier amplitude (default: {})".format(DEFAULT_CARRIER_AMPLITUDE),
+        help="Carrier amplitude between 0 and 1 (default: {}). "
+        "Used for TX only.".format(DEFAULT_CARRIER_AMPLITUDE),
     )
     group2.add_argument(
         "-cp",
         "--carrier-phase",
         type=float,
-        help="Carrier phase in degree (default: {})".format(DEFAULT_CARRIER_PHASE),
+        help="Carrier phase in degree (default: {}). Used for TX only.".format(
+            DEFAULT_CARRIER_PHASE
+        ),
     )
     group2.add_argument(
         "-mo",
@@ -388,7 +515,8 @@ def create_parser():
         default="FSK",
         help="Modulation type must be one of "
         + ", ".join(MODULATIONS)
-        + " (default: %(default)s)",
+        + " (default: %(default)s). "
+        "RX can only demodulate ASK, FSK and PSK, use FSK to receive GFSK.",
     )
     group2.add_argument(
         "-bps",
@@ -400,7 +528,14 @@ def create_parser():
         "-pm",
         "--parameters",
         nargs="+",
-        help="Parameters for modulation. Separate with spaces",
+        help="Parameters for modulation, one for each symbol starting with symbol 0, "
+        "that is two values for one bit per symbol. Separate with spaces. "
+        "ASK: amplitudes relative to carrier amplitude either as fraction "
+        "or in percent e.g. 0 1 or 0%% 100%%. "
+        "FSK and GFSK: frequencies in Hz e.g. -20000 20000 "
+        "(write negative values without exponent). "
+        "PSK: phases in degree e.g. -90 90. "
+        "Required for TX only.",
     )
 
     # Legacy
@@ -411,9 +546,8 @@ def create_parser():
         "-sps",
         "--samples-per-symbol",
         type=int,
-        help="Length of a symbol in samples (default: {}).".format(
-            DEFAULT_SAMPLES_PER_SYMBOL
-        ),
+        help="Length of a symbol in samples, that is, sample rate divided by "
+        "symbol rate (default: {}).".format(DEFAULT_SAMPLES_PER_SYMBOL),
     )
     group2.add_argument(
         "-bl",
@@ -427,8 +561,13 @@ def create_parser():
     group2.add_argument(
         "-n",
         "--noise",
-        type=float,
-        help="Noise threshold (default: {}). Used for RX only.".format(DEFAULT_NOISE),
+        type=noise_threshold,
+        help="Noise threshold (default: {}). Samples with a lower magnitude "
+        "are treated as noise. A number followed by %% is relative to the "
+        "maximum magnitude like the noise value shown in GUI, "
+        "e.g. 5%% equals a noise of 0.05 in GUI. "
+        "Without %% it is an absolute magnitude in the sample format of the SDR "
+        "(see below). Used for RX only.".format(DEFAULT_NOISE),
     )
     group2.add_argument(
         "-c",
@@ -436,6 +575,13 @@ def create_parser():
         type=float,
         help="Center between symbols for demodulation (default: {}). "
         "Used for RX only.".format(DEFAULT_CENTER),
+    )
+    group2.add_argument(
+        "--automatic-center",
+        action="store_true",
+        help="Detect the center automatically whenever received samples are "
+        "demodulated. --center is only used if this detection fails. "
+        "Used for RX only.",
     )
     group2.add_argument(
         "-cs",
@@ -457,9 +603,27 @@ def create_parser():
         "Data configuration", "Configure which data to send or where to receive it."
     )
     group3.add_argument(
-        "--hex", action="store_true", help="Give messages as hex instead of bits"
+        "--hex",
+        action="store_true",
+        help="Give messages as hex instead of bits. "
+        "In receive mode messages are written as hex.",
     )
-    group3.add_argument("-e", "--encoding", help="Specify encoding")
+    group3.add_argument(
+        "-e",
+        "--encoding",
+        help="Specify encoding as comma separated list: a name of your choice "
+        "followed by the encoding steps as named in GUI e.g. "
+        '"Manchester I,{0}" or "NRZ-I,{1}". Available steps: {2}. '
+        "These steps must be followed by their parameter as additional "
+        "list element, if they are not the last step: {3}. "
+        "Messages to send are encoded with it, received messages are decoded. "
+        "(default: no encoding)".format(
+            settings.DECODING_EDGE,
+            settings.DECODING_INVERT,
+            ", ".join(ENCODING_STEPS),
+            ", ".join(ENCODING_STEPS_WITH_PARAMETER),
+        ),
+    )
     group3.add_argument(
         "-m",
         "--messages",
@@ -474,9 +638,9 @@ def create_parser():
     group3.add_argument(
         "-file",
         "--filename",
-        help="Filename to read messages from in send mode. "
+        help="Filename to read messages from in send mode (one message per line). "
         "In receive mode messages will be written to this file "
-        "instead to STDOUT.",
+        "instead to STDOUT. In raw mode this file contains the IQ data.",
     )
     group3.add_argument(
         "-p",
@@ -494,21 +658,29 @@ def create_parser():
         "--receive-time",
         default="3.0",
         type=float,
-        help="How long to receive messages. (default: %(default)s) "
+        help="How long to receive messages in seconds. (default: %(default)s) "
         "Any negative value means infinite.",
     )
     group3.add_argument(
         "-r",
         "--raw",
         action="store_true",
-        help="Use raw mode i.e. send/receive IQ data instead of bits.",
+        help="Use raw mode i.e. send/receive IQ data instead of bits. "
+        "The IQ data to send is read from the file given with --filename "
+        "as complex64, that is, 32 bit floats. Received IQ data is written "
+        "to this file in the sample format of the SDR (see below).",
     )
 
     group4 = parser.add_argument_group("Miscellaneous options")
     group4.add_argument(
         "-h", "--help", action="help", help="show this help message and exit"
     )
-    group4.add_argument("-v", "--verbose", action="count")
+    group4.add_argument(
+        "-v",
+        "--verbose",
+        action="count",
+        help="Print info messages, give twice (-vv) for debug messages",
+    )
 
     return parser
 
@@ -532,7 +704,7 @@ def main():
     if args.parameter_zero is not None or args.parameter_one is not None:
         print(
             "Options -p0 (--parameter-zero) and -p1 (--parameter-one) are not supported anymore.\n"
-            "Use --parameters instead e.g. --parameters 20K 40K for a binary FSK."
+            "Use --parameters instead e.g. --parameters 20e3 40e3 for a binary FSK."
         )
         sys.exit(1)
 
@@ -613,7 +785,8 @@ def main():
         args.carrier_phase, project_params, "carrier_phase", DEFAULT_CARRIER_PHASE
     )
     args.parameters = get_val(args.parameters, project_params, "parameters", None)
-    if args.parameters is None:
+    if args.parameters is None and args.transmit and not args.raw:
+        # Parameters are only needed for modulating messages
         print("You must give modulation parameters (--parameters)")
         sys.exit(0)
 
@@ -675,31 +848,33 @@ def main():
             receiver = build_protocol_sniffer_from_args(args)
             receiver.sniff()
 
-        total_time = 0
-
         if args.receive_time >= 0:
-            print("Receiving for {} seconds...".format(args.receive_time))
+            print("Receiving for {} seconds...".format(args.receive_time), flush=True)
         else:
-            print("Receiving forever...")
+            print("Receiving forever...", flush=True)
 
         f = None if args.filename is None else open(args.filename, "w")
         kwargs = dict() if f is None else {"file": f}
 
         dev = receiver.rcv_device if hasattr(receiver, "rcv_device") else receiver
 
-        while total_time < abs(args.receive_time):
+        start_time = time.monotonic()
+        # smaller zero means infinity
+        while (
+            args.receive_time < 0 or time.monotonic() - start_time < args.receive_time
+        ):
             try:
                 dev.read_messages()
-                time.sleep(0.1)
-                if args.receive_time >= 0:
-                    # smaller zero means infinity
-                    total_time += 0.1
+                time.sleep(RECEIVE_POLL_INTERVAL)
 
                 if not args.raw:
                     num_messages = len(receiver.messages)
                     for msg in receiver.messages[:num_messages]:
+                        # Flush, so messages do not get stuck in the output buffer
+                        # when writing to a file or a pipe instead of a terminal
                         print(
                             msg.decoded_hex_str if args.hex else msg.decoded_bits_str,
+                            flush=True,
                             **kwargs
                         )
                     del receiver.messages[:num_messages]

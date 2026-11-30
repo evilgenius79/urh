@@ -244,9 +244,12 @@ class ProtocolSniffer(ProtocolAnalyzer, QObject):
 
         samples_per_symbol = self.signal.samples_per_symbol
         if self.automatic_center:
-            self.signal.center = AutoInterpretation.detect_center(
+            center = AutoInterpretation.detect_center(
                 self.signal.qad, max_size=150 * samples_per_symbol
             )
+            if center is not None:
+                # keep current center if no center could be detected
+                self.signal.center = center
 
         ppseq = grab_pulse_lens(
             self.signal.qad,
