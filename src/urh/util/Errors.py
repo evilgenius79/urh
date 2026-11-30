@@ -1,13 +1,67 @@
 import sys
+import threading
 import traceback
 
-from PyQt6.QtWidgets import QMessageBox, QWidget
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QApplication, QMessageBox, QWidget
 
 from urh.util.Formatter import Formatter
 from urh.util.Logger import logger
 
 
 class Errors:
+    # Uncaught exceptions that were already shown to the user, see uncaught_exception
+    __shown_uncaught_exceptions = set()
+    __is_showing_uncaught_exception = False
+
+    @staticmethod
+    def install_excepthook():
+        """
+        PyQt aborts the whole application (qFatal) when an exception is not caught
+        in a slot or an event handler, unless there is an own hook for uncaught
+        exceptions. So install one that reports the error and lets the user go on,
+        e.g. save the project.
+        """
+        sys.excepthook = Errors.uncaught_exception
+
+    @staticmethod
+    def uncaught_exception(exc_type, exc_value, exc_traceback):
+        if issubclass(exc_type, KeyboardInterrupt):
+            sys.__excepthook__(exc_type, exc_value, exc_traceback)
+            return
+
+        text = "".join(
+            traceback.format_exception(exc_type, exc_value, exc_traceback)
+        ).strip()
+        logger.error("Uncaught exception:\n" + text)
+
+        # Show an error only once, as it may be raised again and again, e.g. while
+        # painting, and never show a dialog from another thread or a nested one
+        if (
+            text in Errors.__shown_uncaught_exceptions
+            or Errors.__is_showing_uncaught_exception
+            or threading.current_thread() is not threading.main_thread()
+            or QApplication.instance() is None
+        ):
+            return
+
+        Errors.__shown_uncaught_exceptions.add(text)
+        Errors.__is_showing_uncaught_exception = True
+        try:
+            message_box = QMessageBox(
+                QMessageBox.Icon.Critical,
+                "An unexpected error occurred",
+                "An unexpected error occurred. You can continue working, but it is "
+                "recommended to save your work and restart the application.\n\n"
+                "{}: {}".format(exc_type.__name__, exc_value),
+                QMessageBox.StandardButton.Ok,
+            )
+            message_box.setTextFormat(Qt.TextFormat.PlainText)
+            message_box.setDetailedText(text)
+            message_box.exec()
+        finally:
+            Errors.__is_showing_uncaught_exception = False
+
     @staticmethod
     def generic_error(title: str, msg: str, detailed_msg: str = None):
         w = QWidget()

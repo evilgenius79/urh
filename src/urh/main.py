@@ -124,6 +124,9 @@ def main():
 
     from urh.controller.MainController import MainController
     from urh import settings
+    from urh.util.Errors import Errors
+
+    Errors.install_excepthook()
 
     if settings.read("theme_index", 0, int) > 0:
         os.environ["QT_QPA_PLATFORMTHEME"] = "fusion"
