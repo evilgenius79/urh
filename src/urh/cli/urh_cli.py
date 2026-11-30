@@ -3,6 +3,7 @@ import argparse
 import logging
 import os
 import sys
+import threading
 import time
 from collections import defaultdict
 
@@ -28,6 +29,12 @@ SRC_DIR = os.path.realpath(os.path.join(cur_dir, "..", ".."))
 
 if os.path.isdir(SRC_DIR):
     sys.path.insert(0, SRC_DIR)
+
+from urh.cli import qt_standin
+
+# PyQt6 is optional for the command line interface, e.g. on headless systems,
+# see https://github.com/jopohl/urh/issues/1036
+qt_standin.install_if_needed()
 
 from urh.signalprocessing.IQArray import IQArray
 from urh.util import util
@@ -109,6 +116,10 @@ sample formats:
     signed 16 bit integers (-32768 to 32767):  BladeRF, PlutoSDR, SDRPlay
     32 bit floats (-1 to 1):                   AirSpy, LimeSDR, SoundCard, USRP
   With the gnuradio device backend samples are always 32 bit floats.
+
+running without PyQt6:
+  PyQt6 is optional for this command line interface. Without PyQt6 the gnuradio
+  device backend is not available and settings made in the GUI are not used.
 """.format(
     default_noise=DEFAULT_NOISE
 )
@@ -127,6 +138,26 @@ def cli_progress_bar(value, end_value, bar_length=20, title="Percent"):
 def on_fatal_device_error_occurred(error: str):
     logger.critical(error.strip())
     sys.exit(1)
+
+
+def wait_for_device_threads(timeout=1.0):
+    """
+    The threads of a device end right after it was stopped. Wait for them,
+    so they are not interrupted by the exit of Python while they release resources.
+    Otherwise warnings about leaked semaphores may be printed at exit.
+    """
+    end_time = time.time() + timeout
+    for thread in threading.enumerate():
+        if thread is threading.current_thread() or not thread.daemon:
+            continue
+
+        # Threads not started with the threading module (e.g. by Qt) can not be joined
+        if type(thread) is threading.Thread:
+            try:
+                thread.join(max(0.0, end_time - time.time()))
+            except RuntimeError:
+                # Thread is just about to start
+                pass
 
 
 def build_modulator_from_args(arguments: argparse.Namespace):
@@ -415,7 +446,8 @@ def create_parser():
         "--device-backend",
         choices=["native", "gnuradio"],
         default="native",
-        help="Backend for accessing the SDR (default: %(default)s)",
+        help="Backend for accessing the SDR (default: %(default)s). "
+        "The gnuradio backend needs PyQt6.",
     )
     group1.add_argument(
         "-f",
@@ -712,6 +744,13 @@ def main():
         )
         sys.exit(1)
 
+    if args.device_backend == "gnuradio" and qt_standin.is_installed():
+        print(
+            "The GNU Radio device backend needs PyQt6, which is not installed.\n"
+            "Install PyQt6 or use the native device backend (--device-backend native)."
+        )
+        sys.exit(1)
+
     project_params = parse_project_file(args.project_file)
     for argument in ("device", "frequency", "sample_rate"):
         if getattr(args, argument):
@@ -895,6 +934,8 @@ def main():
         if f is not None:
             f.close()
             print("Received data written to {}".format(args.filename))
+
+    wait_for_device_threads()
 
 
 if __name__ == "__main__":

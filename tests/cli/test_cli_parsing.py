@@ -2,8 +2,8 @@ import os
 import shlex
 import shutil
 import tempfile
+import unittest
 
-from tests.QtTestCase import QtTestCase
 from urh import settings
 from urh.cli import urh_cli
 from urh.dev.BackendHandler import Backends
@@ -12,7 +12,18 @@ from urh.signalprocessing.Encoding import Encoding
 from urh.signalprocessing.Message import Message
 
 
-class TestCLIParsing(QtTestCase):
+class TestCLIParsing(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import multiprocessing as mp
+
+        # Devices get created, so use the same start method as urh_cli.main()
+        try:
+            mp.set_start_method("spawn")
+        except RuntimeError:
+            pass
+        assert mp.get_start_method() == "spawn"
+
     def setUp(self):
         self.parser = urh_cli.create_parser()
 

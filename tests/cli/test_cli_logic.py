@@ -1,3 +1,4 @@
+import _thread
 import os
 import queue
 import shutil
@@ -69,6 +70,36 @@ class TestCLILogic(unittest.TestCase):
         pa.get_protocol_from_signal()
         self.assertEqual(len(pa.messages), 1)
         self.assertEqual(pa.messages[0].plain_bits_str, bits)
+
+    def test_wait_for_device_threads(self):
+        finish, stop = threading.Event(), threading.Event()
+        foreign_thread_registered = threading.Event()
+
+        def run_foreign_thread():
+            # Make it known to the threading module like e.g. logging does it
+            threading.current_thread()
+            foreign_thread_registered.set()
+            stop.wait()
+
+        finishing_thread = threading.Thread(target=finish.wait, daemon=True)
+        hanging_thread = threading.Thread(target=stop.wait, daemon=True)
+        finishing_thread.start()
+        hanging_thread.start()
+        _thread.start_new_thread(run_foreign_thread, ())
+        foreign_thread_registered.wait()
+        threading.Timer(0.05, finish.set).start()
+
+        start = time.time()
+        try:
+            urh_cli.wait_for_device_threads(timeout=0.5)
+        finally:
+            duration = time.time() - start
+            stop.set()
+
+        self.assertFalse(finishing_thread.is_alive())
+        # The hanging thread must not block longer than the timeout
+        self.assertGreater(duration, 0.4)
+        self.assertLess(duration, 5)
 
 
 class TestCLIMain(unittest.TestCase):

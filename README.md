@@ -100,6 +100,9 @@ PYTHONPATH=.. ./main.py
 
 Note, before first usage the C++ extensions will be built.
 
+The command line interface (```./cli/urh_cli.py```) also runs without PyQt6, for example on a headless system.
+In this case the GNU Radio device backend is not available and settings made in the GUI are not used.
+
 #### Installing from source
 
 To install URH from source including its dependencies execute: 
