@@ -156,7 +156,7 @@ class RfCatPlugin(SDRPlugin):
             if log:
                 logger.debug(param)
         except OSError as e:
-            logger.info("Could not set parameter {0}:{1} ({2})".format(param, e))
+            logger.info("Could not set parameter {0} ({1})".format(param, e))
             return True
         return False
 
@@ -198,6 +198,7 @@ class RfCatPlugin(SDRPlugin):
 
         # Open and configure RfCat
         if not self.open_rfcat():
+            self.is_sending = False
             return False
         modulation = self.modulators[messages[0].modulator_index].modulation_type
         if modulation == "ASK":

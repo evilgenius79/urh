@@ -191,6 +191,7 @@ class BackendHandler(object):
         finally:
             if old_stdout is not None:
                 os.dup2(old_stdout, sys.stdout.fileno())
+                os.close(old_stdout)
             if devnull is not None:
                 devnull.close()
 

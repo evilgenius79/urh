@@ -47,13 +47,18 @@ class NetworkSDRInterfacePlugin(SDRPlugin):
                         NetworkSDRInterfacePlugin.bytearray_to_bit_str(data)
                     )
             else:
-                while len(self.data) % size != 0:
-                    self.data += self.request.recv(len(self.data) % size)
+                # The connection is closed at this point: drop an incomplete sample
+                self.data = self.data[: len(self.data) - len(self.data) % size]
 
                 received = np.frombuffer(
                     self.data, dtype=NetworkSDRInterfacePlugin.DATA_TYPE
                 )
                 received = received.reshape((len(received) // 2, 2))
+                if len(received) >= len(self.server.receive_buffer):
+                    # keep the newest samples that fit into the buffer
+                    received = received[
+                        len(received) - len(self.server.receive_buffer) + 1 :
+                    ]
 
                 if len(received) + self.server.current_receive_index >= len(
                     self.server.receive_buffer
@@ -340,10 +345,11 @@ class NetworkSDRInterfacePlugin(SDRPlugin):
         :return:
         """
         self.is_sending = True
-        sock = self.prepare_send_connection()
-        if sock is None:
-            return
+        sock = None
         try:
+            sock = self.prepare_send_connection()
+            if sock is None:
+                return
             for i, msg in enumerate(messages):
                 if self.__sending_interrupt_requested:
                     break
@@ -370,7 +376,8 @@ class NetworkSDRInterfacePlugin(SDRPlugin):
             logger.debug("Sending finished")
         finally:
             self.is_sending = False
-            self.shutdown_socket(sock)
+            if sock is not None:
+                self.shutdown_socket(sock)
 
     def start_message_sending_thread(self, messages, sample_rates):
         """

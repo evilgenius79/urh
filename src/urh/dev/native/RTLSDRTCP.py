@@ -72,7 +72,7 @@ class RTLSDRTCP(Device):
                     result = sdr.process_command(
                         ctrl_connection.recv(), ctrl_connection
                     )
-                    if result == "stop":
+                    if result == sdr.Command.STOP:
                         exit_requested = True
                         break
 
@@ -190,7 +190,12 @@ class RTLSDRTCP(Device):
 
             try:
                 # Receive rtl_tcp initial data
-                init_data = self.sock.recv(self.MAXDATASIZE)
+                init_data = b""
+                while len(init_data) < 12:
+                    chunk = self.sock.recv(12 - len(init_data))
+                    if not chunk:
+                        break
+                    init_data += chunk
 
                 if len(init_data) != 12:
                     return False
@@ -251,7 +256,9 @@ class RTLSDRTCP(Device):
             msg = self.RTL_TCP_CONSTS[param].to_bytes(
                 1, self.ENDIAN
             )  # Set param at bits 0-7
-            msg += value.to_bytes(4, self.ENDIAN)  # Set value at bits 8-39
+            msg += (value & 0xFFFFFFFF).to_bytes(
+                4, self.ENDIAN
+            )  # Set value at bits 8-39
             try:
                 self.sock.sendall(msg)  # Send data to rtl_tcp
             except OSError as e:
@@ -268,7 +275,11 @@ class RTLSDRTCP(Device):
     def read_sync(self):
         s_read, _, _ = select.select([self.sock], [], [], 0.1)
         if self.sock in s_read:
-            return self.sock.recv(self.MAXDATASIZE)
+            data = getattr(self, "_pending", b"") + self.sock.recv(self.MAXDATASIZE)
+            # only forward complete IQ samples, keep a single I byte for the next read
+            cut = len(data) - len(data) % 2
+            self._pending = data[cut:]
+            return data[:cut]
         else:
             return b""
 

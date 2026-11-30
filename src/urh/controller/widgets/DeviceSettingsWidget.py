@@ -562,6 +562,7 @@ class DeviceSettingsWidget(QWidget):
         if self.bw_sr_are_locked:
             self.ui.spinBoxBandwidth.setValue(self.ui.spinBoxSampleRate.value())
             self.device.bandwidth = self.ui.spinBoxBandwidth.value()
+            self._last_bandwidth = self.ui.spinBoxBandwidth.value()
 
     @pyqtSlot()
     def on_spinbox_frequency_editing_finished(self):
@@ -569,8 +570,12 @@ class DeviceSettingsWidget(QWidget):
 
     @pyqtSlot()
     def on_spinbox_bandwidth_editing_finished(self):
+        bandwidth_changed = (
+            getattr(self, "_last_bandwidth", None) != self.ui.spinBoxBandwidth.value()
+        )
+        self._last_bandwidth = self.ui.spinBoxBandwidth.value()
         self.device.bandwidth = self.ui.spinBoxBandwidth.value()
-        if self.bw_sr_are_locked:
+        if self.bw_sr_are_locked and bandwidth_changed:
             self.ui.spinBoxSampleRate.setValue(self.ui.spinBoxBandwidth.value())
             self.device.sample_rate = self.ui.spinBoxSampleRate.value()
 

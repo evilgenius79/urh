@@ -273,6 +273,9 @@ class VirtualDevice(QObject):
             else:
                 raise ValueError("Unknown device name {0}".format(name))
             self.__dev.portnumber = portnumber
+            if hasattr(self.__dev, "port"):
+                # e.g. RTL-TCP, which connects to this port
+                self.__dev.port = portnumber
             self.__dev.device_ip = device_ip
             if mode == Mode.send:
                 self.__dev.init_send_parameters(samples_to_send, sending_repeats)
@@ -384,6 +387,8 @@ class VirtualDevice(QObject):
     def frequency(self):
         if self.backend in (Backends.grc, Backends.native):
             return self.__dev.frequency
+        elif self.backend == Backends.network:
+            return getattr(self.__dev, "frequency", config.DEFAULT_FREQUENCY)
         else:
             raise ValueError("Unsupported Backend")
 
@@ -392,7 +397,7 @@ class VirtualDevice(QObject):
         if self.backend in (Backends.grc, Backends.native):
             self.__dev.frequency = value
         elif self.backend == Backends.network:
-            pass
+            self.__dev.frequency = value
         else:
             raise ValueError("Unsupported Backend")
 

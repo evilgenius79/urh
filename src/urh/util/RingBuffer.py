@@ -74,8 +74,10 @@ class RingBuffer(object):
         return np.concatenate((data[left:right], data[right:], data[:left]))
 
     def clear(self):
-        self.left_index = 0
-        self.right_index = 0
+        with self.__data.get_lock():
+            self.left_index = 0
+            self.right_index = 0
+            self.__length.value = 0
 
     def will_fit(self, number_values: int) -> bool:
         return number_values <= self.space_left
@@ -97,8 +99,7 @@ class RingBuffer(object):
             data[slide_1] = values[: slide_1.stop - slide_1.start]
             data[slide_2] = values[slide_1.stop - slide_1.start :]
             self.right_index += n
-
-        self.__length.value += n
+            self.__length.value += n
 
     def pop(self, number: int, ensure_even_length=False) -> np.ndarray:
         """
@@ -113,13 +114,12 @@ class RingBuffer(object):
         if len(self) == 0 or number == 0:
             return np.array([], dtype=self.dtype)
 
-        if number < 0:
-            # take everything
-            number = len(self)
-        else:
-            number = min(number, len(self))
-
         with self.__data.get_lock():
+            if number < 0:
+                # take everything
+                number = len(self)
+            else:
+                number = min(number, len(self))
             result = np.ones(2 * number, dtype=self.dtype).reshape(number, 2)
             data = np.frombuffer(self.__data.get_obj(), dtype=self.dtype).reshape(
                 len(self.__data) // 2, 2
@@ -134,7 +134,7 @@ class RingBuffer(object):
             if end < number:
                 result[end:] = data[: number - end]
 
-        self.left_index += number
-        self.__length.value -= number
+            self.left_index += number
+            self.__length.value -= number
 
         return result
