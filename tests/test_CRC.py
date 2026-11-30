@@ -1,3 +1,5 @@
+import array
+import random
 import time
 import unittest
 
@@ -336,3 +338,74 @@ class TestCRC(unittest.TestCase):
         crcx = c.crc(c.str2arr(delta))
 
         self.assertEqual(crcx, crc2)
+
+    def test_wide_crcs(self):
+        # Check values from the catalogue of parametrised CRC algorithms
+        # (https://reveng.sourceforge.io/crc-catalogue/) for the input "123456789"
+        data = util.hex2bit("313233343536373839")
+
+        def bits(value: int, width: int):
+            return array.array(
+                "B", [(value >> i) & 1 for i in range(width - 1, -1, -1)]
+            )
+
+        # name, width, polynomial, init, refin/refout, xorout, check
+        catalogue = [
+            ("CRC-32/MPEG-2", 32, 0x04C11DB7, 0xFFFFFFFF, False, 0, 0x0376E6E7),
+            ("CRC-40/GSM", 40, 0x0004820009, 0, False, 0xFFFFFFFFFF, 0xD4164FC646),
+            (
+                "CRC-64/ECMA-182",
+                64,
+                0x42F0E1EBA9EA3693,
+                0,
+                False,
+                0,
+                0x6C40DF5F0B497347,
+            ),
+            (
+                "CRC-64/XZ",
+                64,
+                0x42F0E1EBA9EA3693,
+                0xFFFFFFFFFFFFFFFF,
+                True,
+                0xFFFFFFFFFFFFFFFF,
+                0x995DC9BBDF1939FA,
+            ),
+        ]
+        for name, width, polynomial, init, reflect, xorout, check in catalogue:
+            c = GenericCRC(
+                polynomial=array.array("B", [1]) + bits(polynomial, width),
+                start_value=bits(init, width),
+                final_xor=bits(xorout, width),
+                lsb_first=reflect,
+                reverse_all=reflect,
+            )
+            expected = bits(check, width)
+            self.assertEqual(c.crc(data), expected, msg=name)
+            self.assertEqual(c.cached_crc(data), expected, msg=name)
+            self.assertEqual(c.reference_crc(data), expected, msg=name)
+
+    def test_crc_matches_reference_for_all_widths(self):
+        rng = random.Random(42)
+        for width in (3, 8, 16, 31, 32, 33, 40, 48, 63, 64):
+            for _ in range(20):
+                c = GenericCRC(
+                    polynomial=array.array(
+                        "B", [1] + [rng.randint(0, 1) for _ in range(width)]
+                    ),
+                    start_value=array.array(
+                        "B", [rng.randint(0, 1) for _ in range(width)]
+                    ),
+                    final_xor=array.array(
+                        "B", [rng.randint(0, 1) for _ in range(width)]
+                    ),
+                    lsb_first=rng.choice((True, False)),
+                    reverse_all=rng.choice((True, False)),
+                )
+                data = array.array(
+                    "B", [rng.randint(0, 1) for _ in range(rng.randint(1, 200))]
+                )
+                expected = c.reference_crc(data)
+                self.assertEqual(c.crc(data), expected, msg=str(width))
+                if width >= 8:
+                    self.assertEqual(c.cached_crc(data), expected, msg=str(width))

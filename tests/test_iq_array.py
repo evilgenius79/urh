@@ -215,6 +215,16 @@ class TestIQArray(unittest.TestCase):
             msg=iq16u.magnitudes,
         )
 
+    def test_magnitudes_do_not_overflow(self):
+        # The squares of 16 bit samples do not fit into a 32 bit integer
+        iq32s = IQArray(np.array([[-32768, -32768], [32767, -32768]], dtype=np.int16))
+        np.testing.assert_allclose(
+            iq32s.magnitudes, [np.sqrt(2) * 32768, np.hypot(32767, 32768)]
+        )
+
+        iq32u = IQArray(np.array([[65535, 65535], [65535, 0]], dtype=np.uint16))
+        np.testing.assert_allclose(iq32u.magnitudes, [np.sqrt(2) * 65535, 65535])
+
     def test_minmax(self):
         self.assertEqual(
             minmax(np.array([-1, 127, 0, -128], dtype=np.int8)), (-128, 127)

@@ -66,17 +66,18 @@ cpdef uint64_t arr_to_number(uint8_t[:] inpt, bool reverse = False, unsigned int
     for i in range(start, len_inpt):
         if not reverse:
             if inpt[len_inpt - 1 - i + start]:
-                result |= (1 << (i-start))
+                result |= (<uint64_t>1 << (i-start))
         else:
             if inpt[i]:
-                result |= (1 << (i-start))
+                result |= (<uint64_t>1 << (i-start))
     return result
 
 cpdef uint64_t crc(uint8_t[:] inpt, uint8_t[:] polynomial, uint8_t[:] start_value, uint8_t[:] final_xor, bool lsb_first, bool reverse_polynomial, bool reverse_all, bool little_endian):
     cdef unsigned int len_inpt = len(inpt)
     cdef unsigned int i, idx, poly_order = len(polynomial)
-    cdef uint64_t crc_mask = <uint64_t> pow(2, poly_order - 1) - 1
-    cdef uint64_t poly_mask = (crc_mask + 1) >> 1
+    # Do not use pow() or shift by the full width: both fail for 64 bit CRCs
+    cdef uint64_t poly_mask = <uint64_t>1 << (poly_order - 2) if poly_order >= 2 else 0
+    cdef uint64_t crc_mask = (poly_mask << 1) - 1 if poly_order >= 2 else 0
     cdef uint64_t poly_int = arr_to_number(polynomial, reverse_polynomial, 1) & crc_mask
     cdef unsigned short j, x
 
@@ -107,8 +108,8 @@ cpdef uint64_t crc(uint8_t[:] inpt, uint8_t[:] polynomial, uint8_t[:] start_valu
     if reverse_all:
         temp = 0
         for i in range(0, poly_order - 1):
-            if crc & (1 << i):
-                temp |= (1 << (poly_order - 2 - i))
+            if crc & (<uint64_t>1 << i):
+                temp |= (<uint64_t>1 << (poly_order - 2 - i))
         crc = temp & crc_mask
 
     # little endian encoding, different for 16, 32, 64 bit
@@ -127,18 +128,23 @@ cpdef uint64_t crc(uint8_t[:] inpt, uint8_t[:] polynomial, uint8_t[:] start_valu
 
 cpdef np.ndarray[np.double_t, ndim=1] get_magnitudes(IQ arr):
     cdef uint64_t i, n = len(arr)
+    cdef double real, imag
 
     cdef np.ndarray[np.double_t, ndim=1] result = np.zeros(n, dtype = np.double)
 
     for i in range(0, n):
-        result[i] = sqrt(arr[i][0] * arr[i][0] + arr[i][1] * arr[i][1])
+        # Convert before multiplying, the squares of 16 bit samples overflow an int
+        real = arr[i][0]
+        imag = arr[i][1]
+        result[i] = sqrt(real * real + imag * imag)
 
     return result
 
 cpdef np.ndarray[np.uint64_t, ndim=1] calculate_cache(uint8_t[:] polynomial, bool reverse_polynomial=False, uint8_t bits=8):
     cdef uint8_t j, poly_order = len(polynomial)
-    cdef uint64_t crc_mask = <uint64_t> pow(2, poly_order - 1) - 1
-    cdef uint64_t poly_mask = (crc_mask + 1) >> 1
+    # Do not use pow() or shift by the full width: both fail for 64 bit CRCs
+    cdef uint64_t poly_mask = <uint64_t>1 << (poly_order - 2) if poly_order >= 2 else 0
+    cdef uint64_t crc_mask = (poly_mask << 1) - 1 if poly_order >= 2 else 0
     cdef uint64_t poly_int = arr_to_number(polynomial, reverse_polynomial, 1) & crc_mask
     cdef uint64_t crcv, i
     cdef np.ndarray[np.uint64_t, ndim=1] cache = np.zeros(<uint64_t> pow(2, bits), dtype = np.uint64)
@@ -157,8 +163,9 @@ cpdef np.ndarray[np.uint64_t, ndim=1] calculate_cache(uint8_t[:] polynomial, boo
 cpdef uint64_t cached_crc(uint64_t[:] cache, uint8_t bits, uint8_t[:] inpt, uint8_t[:] polynomial, uint8_t[:] start_value, uint8_t[:] final_xor, bool lsb_first, bool reverse_polynomial, bool reverse_all, bool little_endian):
     cdef unsigned int len_inpt = len(inpt)
     cdef unsigned int i, poly_order = len(polynomial)
-    cdef uint64_t crc_mask = <uint64_t> pow(2, poly_order - 1) - 1
-    cdef uint64_t poly_mask = (crc_mask + 1) >> 1
+    # Do not use pow() or shift by the full width: both fail for 64 bit CRCs
+    cdef uint64_t poly_mask = <uint64_t>1 << (poly_order - 2) if poly_order >= 2 else 0
+    cdef uint64_t crc_mask = (poly_mask << 1) - 1 if poly_order >= 2 else 0
     cdef uint64_t poly_int = arr_to_number(polynomial, reverse_polynomial, 1) & crc_mask
     cdef uint64_t temp, crcv, data, pos
     cdef uint8_t j
@@ -174,11 +181,11 @@ cpdef uint64_t cached_crc(uint64_t[:] cache, uint8_t bits, uint8_t[:] inpt, uint
         if lsb_first:
             for j in range(0, bits):
                 if inpt[i + j]:
-                    data |= (1 << j)
+                    data |= (<uint64_t>1 << j)
         else:
             for j in range(0, bits):
                 if inpt[i + bits - 1 - j]:
-                    data |= (1 << j)
+                    data |= (<uint64_t>1 << j)
         pos = (crcv >> (poly_order - bits - 1)) ^ data
         crcv = ((crcv << bits) ^ cache[pos]) & crc_mask
 
@@ -187,7 +194,7 @@ cpdef uint64_t cached_crc(uint64_t[:] cache, uint8_t bits, uint8_t[:] inpt, uint
         # compute rest of crc inpt[-(len_inpt%8):] with normal function
         # Set start_value to current crc value
         for i in range(0, len(start_value)):
-            start_value[len(start_value) - 1 - i] = True if (crcv & (1 << i)) > 0 else False
+            start_value[len(start_value) - 1 - i] = True if (crcv & (<uint64_t>1 << i)) > 0 else False
         crcv = crc(inpt[len_inpt-(len_inpt%bits):len_inpt], polynomial, start_value, final_xor, lsb_first, reverse_polynomial, reverse_all, little_endian)
     else:
         # final XOR
@@ -197,8 +204,8 @@ cpdef uint64_t cached_crc(uint64_t[:] cache, uint8_t bits, uint8_t[:] inpt, uint
         if reverse_all:
             temp = 0
             for i in range(0, poly_order - 1):
-                if crcv & (1 << i):
-                    temp |= (1 << (poly_order - 2 - i))
+                if crcv & (<uint64_t>1 << i):
+                    temp |= (<uint64_t>1 << (poly_order - 2 - i))
             crcv = temp & crc_mask
 
         # little endian encoding, different for 16, 32, 64 bit
@@ -222,8 +229,9 @@ cpdef tuple get_crc_datarange(uint8_t[:] inpt, uint8_t[:] polynomial, uint64_t v
 
     cdef uint64_t* steps = <uint64_t*>calloc(len_inpt+2, sizeof(uint64_t))
     cdef uint64_t temp
-    cdef uint64_t crc_mask = <uint64_t> pow(2, poly_order - 1) - 1
-    cdef uint64_t poly_mask = (crc_mask + 1) >> 1
+    # Do not use pow() or shift by the full width: both fail for 64 bit CRCs
+    cdef uint64_t poly_mask = <uint64_t>1 << (poly_order - 2) if poly_order >= 2 else 0
+    cdef uint64_t crc_mask = (poly_mask << 1) - 1 if poly_order >= 2 else 0
     cdef uint64_t poly_int = arr_to_number(polynomial, reverse_polynomial, 1) & crc_mask
     cdef uint64_t final_xor_int = arr_to_number(final_xor, False, 0) & crc_mask
     cdef uint64_t vrfy_crc_int = arr_to_number(inpt[vrfy_crc_start:vrfy_crc_start+len_crc], False, 0) & crc_mask
@@ -262,8 +270,8 @@ cpdef tuple get_crc_datarange(uint8_t[:] inpt, uint8_t[:] polynomial, uint64_t v
             if reverse_all:
                 temp = 0
                 for j in range(0, poly_order - 1):
-                    if steps[i] & (1 << j):
-                        temp |= (1 << (poly_order -2  - j))
+                    if steps[i] & (<uint64_t>1 << j):
+                        temp |= (<uint64_t>1 << (poly_order -2  - j))
                 steps[j] = temp & crc_mask
 
             # little endian encoding, different for 16, 32, 64 bit
